@@ -13,7 +13,7 @@ XREAL Aura (Android XR) 用のシステム IME。IME 自身が小さな Web サ�
 ## 全体の仕組み
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph Phone["📱 スマホ（Safari / Bluefy）"]
     Page["入力ページ<br/>index.html"]
   end
