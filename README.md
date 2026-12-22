@@ -1,15 +1,91 @@
 # Smart Aura IME
 
-XREAL Aura (Android XR) 用のシステムIME。IME自身が小さな Web サーバを持ち、同じ LAN のスマホのブラウザから文字を打つと、Aura でフォーカスしている入力欄に入る。
+XREAL Aura (Android XR) 用のシステム IME。IME 自身が小さな Web サーバを持ち、スマホのブラウザから **文字入力・タッチパッド（マウス）・ショートカット** を Aura に送れる。スマホ側はアプリ不要で、ページを開いて4桁の番号を入れるだけ。
 
-## 構成
+## 画面
+
+![スマホ側の画面: 入力とタッチパッド / 設定 / カスタムボタンの配置](docs/images/screens.png)
+
+| 入力とタッチパッド | 設定 | カスタムボタンの配置 |
+|---|---|---|
+| 上が Aura の入力欄の写し（そのまま編集できる）、中央がタッチパッド、下がボタン。⇧ で2枚目に切り替わる | よく使う項目だけ出し、残りは見出しを押すと開く | 部品を空き枠へドラッグ。Ctrl+D などは画面上のキーボードで作る。アプリごとに上書きできる |
+
+## 全体の仕組み
+
+```mermaid
+flowchart LR
+  subgraph Phone["📱 スマホ（Safari / Bluefy）"]
+    Page["入力ページ<br/>index.html"]
+  end
+
+  subgraph Aura["🥽 XREAL Aura（Android XR）"]
+    subgraph App["Smart Aura IME アプリ"]
+      Hub["ServerHub<br/>接続の集約・ボタン保存"]
+      Web["RemoteServer<br/>http :47650 / https :47670<br/>WebSocket"]
+      Ble["BleServer<br/>Bluetooth LE (GATT)"]
+      Tls["Tls<br/>証明書を Aura 内で発行<br/>鍵は Android Keystore"]
+      Ime["AuraInputService<br/>（IME 本体）"]
+      Bridge["MouseBridge"]
+    end
+    subgraph Shell["Shizuku（shell 権限の別プロセス）"]
+      Mus["MouseUserService"]
+      Uhid["/dev/uhid<br/>仮想マウス・仮想キーボード"]
+    end
+    Target["フォーカス中のアプリ<br/>（Chrome・Claude など）"]
+    System["Android XR<br/>カーソル・戻る・アプリ一覧"]
+  end
+
+  Page -- "Wi-Fi / Tailscale<br/>WebSocket (JSON)" --> Web
+  Page -. "Bluetooth（おまけ）" .-> Ble
+  Web --> Hub
+  Ble --> Hub
+  Tls -. 証明書 .- Web
+  Hub -- "文字・キー" --> Ime
+  Ime -- "InputConnection" --> Target
+  Ime -- "入力欄の内容を送り返す" --> Hub
+  Hub -- "タッチパッド・組み合わせキー" --> Bridge
+  Bridge -- AIDL --> Mus
+  Mus --> Uhid --> System
+```
+
+- **文字入力**: スマホで打った文字は IME（`AuraInputService`）が受け取り、Aura で選んでいる入力欄にそのまま入れる。入力欄の中身はスマホに送り返して、スマホ側で編集できる。
+- **タッチパッド**: Shizuku の権限で `/dev/uhid` に USB マウスに見える機器を作り、スマホの指の動きを流す。
+- **Bluetooth**: Bluefy など Web Bluetooth に対応したブラウザなら、Wi-Fi なしでもつながる。https が必要なので、Aura が自分で証明書を発行する（iPhone に1回だけ登録）。
+- **カスタムボタン**: 空き枠に好きなキー・組み合わせキー・定型文を置ける。中身は Aura に保存されるので、どのスマホから開いても同じ。
+
+## つながり方
+
+```mermaid
+sequenceDiagram
+  participant P as スマホのページ
+  participant A as Aura（IME）
+  P->>A: ページを開く（http か https）
+  A-->>P: 4桁の番号を入れてください
+  Note over A: Aura の画面に番号を表示
+  P->>A: 番号
+  A-->>P: この端末専用の合言葉（ブラウザに保存）
+  P->>A: WebSocket（合言葉つき）
+  loop 使っている間
+    P->>A: 文字・キー・指の動き
+    A-->>P: 入力欄の内容・状態・遅れの確認
+  end
+```
+
+## ファイル構成
 
 | 部分 | 中身 |
 |---|---|
-| `AuraInputService.kt` | `InputMethodService`。選択中は内蔵サーバを起動し、届いたイベントを `currentInputConnection` に流す。入力パネルには接続用URLと4桁番号を表示。 |
-| `RemoteServer.kt` | NanoHTTPD (+WebSocket)。`GET /?k=TOKEN` で入力ページ、`/ws?k=TOKEN` で入力イベントを受信。ポート 47650（使用中なら 47651〜47659 を順に試す）。 |
-| `assets/index.html` | スマホ側ページ。テキストエリア + ⌫⏎←→↑↓Tab ボタン。WebSocketは自動再接続。 |
-| `MainActivity.kt` | IMEの有効化・選択に誘導するだけの画面。 |
+| `AuraInputService.kt` | `InputMethodService`。届いた文字やキーを入力欄に入れ、入力欄の内容をスマホへ送る。Aura 側の小さな入力パネルもここ。 |
+| `ServerHub.kt` | http・https・Bluetooth の接続をまとめる。カスタムボタンの保存先。 |
+| `RemoteServer.kt` | NanoHTTPD + WebSocket。入力ページ、ペアリング、証明書の登録ページ（`/cert`）。 |
+| `BleServer.kt` | Bluetooth LE の GATT サーバ。WebSocket と同じ JSON を流す。 |
+| `Tls.kt` | Aura の中で認証局と証明書を作る。使えるアドレスを家の中・Tailscale・Aura の名前に限定。 |
+| `Pairing.kt` | 4桁の番号と、端末ごとの合言葉。 |
+| `MouseBridge.kt` / `MouseUserService.kt` | Shizuku 経由でタッチパッドとキーを Android に送る。 |
+| `UhidMouse.kt` / `UhidKeyboard.kt` | `/dev/uhid` の仮想マウス・仮想キーボード。 |
+| `MainActivity.kt` | アプリを開いたときの設定画面（IME の有効化、https、Bluetooth など）。 |
+| `assets/index.html` | スマホ側のページ（1ファイル）。 |
+| `tools/` | PC から Aura につないでアプリを入れるスクリプトなど。 |
 
 ## ペアリング
 
