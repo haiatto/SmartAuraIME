@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 細い1行のパネル: [状態・接続先] ......... [設定] [キーボード切替（長押しで一覧）] -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:padding="6dp">
+<LinearLayout
+    android:id="@+id/panel"
+    android:layout_width="wrap_content"
+    android:layout_height="48dp"
+    android:layout_gravity="center_horizontal"
+    android:orientation="horizontal"
+    android:background="@drawable/bg_panel"
+    android:elevation="4dp"
+    android:paddingStart="16dp"
+    android:paddingEnd="6dp"
+    android:gravity="center_vertical">
+
+    <View
+        android:id="@+id/dot"
+        android:layout_width="8dp"
+        android:layout_height="8dp"
+        android:layout_marginEnd="8dp"
+        android:background="@drawable/dot" />
+
+    <TextView
+        android:id="@+id/status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxWidth="560dp"
+        android:layout_marginEnd="10dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textColor="#E8EAED"
+        android:textSize="13sp" />
+
+    <ImageButton
+        android:id="@+id/mic"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/bg_icon_button"
+        android:src="@drawable/ic_mic"
+        android:contentDescription="音声入力" />
+
+    <ImageButton
+        android:id="@+id/backspace"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/bg_icon_button"
+        android:src="@drawable/ic_backspace"
+        android:contentDescription="1文字消す（押し続けると連続）" />
+
+    <ImageButton
+        android:id="@+id/settings"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:background="@drawable/bg_icon_button"
+        android:src="@drawable/ic_settings"
+        android:contentDescription="設定" />
+
+    <ImageButton
+        android:id="@+id/switchIme"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:background="@drawable/bg_icon_button"
+        android:src="@drawable/ic_keyboard"
+        android:layout_marginStart="6dp"
+        android:contentDescription="キーボード切替（長押しで一覧）" />
+</LinearLayout>
+</FrameLayout>

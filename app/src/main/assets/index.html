@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, interactive-widget=resizes-content">
+<title>Aura 入力</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  /* ボタンやパッドを長押ししても文字選択・コピーのメニュー・虫めがねが出ないように（入力欄だけは選択できる） */
+  html, body { touch-action: manipulation; } /* ダブルタップでの拡大を止める */
+  body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  html.inapp { position: fixed; inset: 0; overflow: hidden; }
+  html.inapp body { overflow: hidden; height: var(--full, 100dvh); }
+  textarea { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
+  button { touch-action: manipulation; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #111; color: #eee;
+         display: flex; flex-direction: column; height: 100dvh; padding: 0 10px 10px; gap: 6px; }
+  /* 速い住所が使えるとき／届かないときの案内 */
+  #route, #bleBar { margin: 4px 0 0; padding: 6px 8px; border-radius: 8px; background: #1d3557; color: #cfe3ff;
+           font-size: 12px; display: flex; align-items: center; gap: 8px; }
+  #route[hidden], #bleBar[hidden], #bleBar [hidden] { display: none; }
+  #route span, #bleBar span { flex: 1; }
+  #route button, #bleBar button { border: 0; border-radius: 6px; padding: 6px 10px; background: #2f81f7; color: #fff; font-size: 12px; }
+  #route .x, #bleBar .x { background: none; color: #8b949e; padding: 6px 4px; }
+  #cfgBtn { border: 0; background: none; color: #8b949e; font-size: 15px; padding: 0 2px 0 8px; vertical-align: middle; }
+  #cfg { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; z-index: 20; }
+  #cfg[hidden] { display: none; }
+  /* 低い画面では中身だけスクロール。「閉じる」はいつも下に見せておく */
+  #cfg .sheet { background: #1c2128; width: 100%; max-height: 94%; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 16px 16px 0; border-radius: 14px 14px 0 0; color: #e6edf3; }
+  #cfg h3 { margin: 0 0 12px; font-size: 15px; }
+  #cfg label { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 14px; border-top: 1px solid #30363d; }
+  #cfg label[hidden] { display: none; }
+  #cfg label small { display: block; color: #8b949e; font-size: 12px; margin-top: 2px; }
+  #cfg input[type=checkbox] { width: 22px; height: 22px; flex: none; }
+  #cfg .foot { position: sticky; bottom: 0; background: #1c2128; padding: 12px 0 24px; }
+  #cfg .close { width: 100%; padding: 12px; border: 0; border-radius: 10px; background: #2f81f7; color: #fff; font-size: 15px; }
+  header { padding: 6px 2px 0; font-size: 12px; display: flex; justify-content: space-between; color: #8b949e; }
+  #ms { color: #8b949e; font-variant-numeric: tabular-nums; }
+  #st.ok { color: #7ee787; } #st.ng { color: #ff7b72; }
+  /* 上: Aura の入力欄をそのまま映した編集欄 */
+  textarea { flex: 0 0 auto; height: calc(var(--full, 100dvh) * .24); min-height: 64px; padding: 10px; font-size: 18px; background: #1e1e1e; color: #fff;
+             border: 1px solid #444; border-radius: 10px; resize: none; }
+  /* 真ん中: タッチパッド（残りの高さを全部使う） */
+  #pad { flex: 1 1 auto; min-height: 90px; border-radius: 14px; background: #1a1d23; border: 1px solid #333; touch-action: none;
+         display: flex; align-items: center; justify-content: center; color: #555; font-size: 13px; text-align: center;
+         user-select: none; -webkit-user-select: none; }
+  #pad.dragging { background: #2a2414; border-color: #b06a00; }
+  #pad { position: relative; }
+  #padhelp { padding-right: 16%; }
+  /* Shizuku が動いていない等でタッチパッドが使えない時: 見出しの文字だけ赤く大きくする */
+  #pad.off #scrollbar { display: none; }
+  #pad.off #padhelp { padding: 0 14px; font-size: 14px; line-height: 1.5; text-align: center; }
+  #pad.off #padhelp b { display: block; color: #ff6b5e; font-size: 20px; margin-bottom: 4px; }
+  /* 右端の縦の帯: 1本指で上下になぞるとスクロール */
+  #scrollbar { position: absolute; top: 8px; bottom: 8px; right: 6px; width: 14%; max-width: 64px; border-radius: 10px;
+               background: repeating-linear-gradient(0deg, #2a303b 0 2px, #20252e 2px 14px); border: 1px solid #333;
+               display: flex; align-items: center; justify-content: center; color: #666; font-size: 18px; pointer-events: none; }
+  #pad.scrolling #scrollbar { border-color: #2f81f7; color: #2f81f7; }
+  /* 下: キー */
+  .keys { flex: 0 0 auto; display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(3, 44px); gap: 6px; }
+  .keys button { font-size: 16px; padding: 10px 0; border-radius: 9px; border: 0; background: #333; color: #fff; }
+  #lat { padding: 10px 0; font-size: 14px; border-top: 1px solid #30363d; border-bottom: 1px solid #30363d; }
+  #lat small { display: block; color: #8b949e; font-size: 12px; margin-top: 2px; }
+  #lat p { margin: 8px 0 0; white-space: pre-line; line-height: 1.6; font-size: 13px; }
+  #certLink { font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; color: inherit; text-decoration: none; }
+  #certLink small { display: block; color: #9aa0a6; }
+  #certLink b { flex: none; color: #58a6ff; }
+  .keys button.sys { background: #262b36; }
+  .keys button.kbd { grid-column: 6; grid-row: 1 / span 3; line-height: 1.1; background: #1f6feb; }
+  .keys button.kbd span { font-size: 13px; }
+  .keys button.kbd.open { background: #30363d; }
+  .keys button.kbd.back { background: #8250df; }
+  .keys button.w2 { grid-column: span 2; }
+  .keys button.mic { background: #262b36; }
+  .keys button .ic { width: 22px; height: 22px; fill: currentColor; vertical-align: middle; }
+  .keys button.kbd .ic { width: 30px; height: 30px; }
+  .keys button.mic.on { background: #d1242f; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .6; } }
+  .keys button:active { background: #555; }
+  .keys button:disabled { opacity: .35; }
+  #eye { border: 0; background: none; padding: 0 4px; vertical-align: middle; color: #9aa0a6; }
+  #eye svg { width: 18px; height: 18px; fill: currentColor; vertical-align: middle; }
+  /* マウスボタン（押している間だけ押したまま） */
+  .keys button.mb { background: #1d3557; }
+  .keys button.mb.held { background: #2f81f7; }
+  /* カスタムボタンの枠。空の枠は点線だけ */
+  .keys button.slot { background: #22303a; font-size: 13px; line-height: 1.15; padding: 2px; overflow: hidden; word-break: break-all; }
+  .keys button.slot.empty { background: none; border: 1px dashed #2a2f38; color: #6e7681; }
+  .keys.layer2 button.slot.empty { border-color: #4b3a6b; }
+  /* 設定の見出し（押すと開く） */
+  #cfg details { border-top: 1px solid #30363d; }
+  #cfg summary { padding: 13px 0; font-size: 15px; display: flex; justify-content: space-between; align-items: center; list-style: none; cursor: pointer; }
+  #cfg summary::-webkit-details-marker { display: none; }
+  #cfg summary::after { content: '›'; color: #8b949e; font-size: 18px; transition: transform .15s; }
+  #cfg details[open] summary::after { transform: rotate(90deg); }
+  #cfg details > :not(summary) { margin-left: 10px; }
+  #cfg .item { width: 100%; border: 0; border-top: 1px solid #30363d; background: none; color: inherit; padding: 13px 0; font-size: 15px; display: flex; justify-content: space-between; text-align: left; }
+  #cfg .item b { color: #58a6ff; font-weight: normal; }
+  /* カスタムボタンを配置する画面: 上=部品、下=実物と同じ並びの2枚 */
+  #studio { overscroll-behavior: none; touch-action: none; position: fixed; inset: 0; z-index: 30; background: #0d1117; color: #e6edf3; display: flex; flex-direction: column; padding: 8px 10px 12px; gap: 8px; }
+  #studio[hidden] { display: none; }
+  #studio button { font-family: inherit; color: inherit; }
+  #studio .scope { display: flex; gap: 8px; flex: none; }
+  #studio .scope select { flex: 1; min-width: 0; font-size: 16px; padding: 8px; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; }
+  #studio .scope .reset { flex: none; border: 0; border-radius: 8px; padding: 8px 10px; background: #30363d; font-size: 13px; }
+  #studio .drop.inh { border-style: dashed; color: #6e7681; background: none; }
+  #studio .top { display: flex; justify-content: space-between; align-items: center; font-size: 16px; }
+  #studio .done { border: 0; border-radius: 8px; padding: 8px 18px; background: #2f81f7; font-size: 15px; }
+  #studio .tabs { touch-action: pan-x; overscroll-behavior: contain; display: flex; gap: 6px; overflow-x: auto; flex: none; scrollbar-width: none; }
+  #studio .tabs button { flex: none; border: 0; border-radius: 16px; padding: 7px 12px; background: #21262d; font-size: 13px; }
+  #studio .tabs button.on { background: #1f6feb; }
+  #studio .parts { touch-action: pan-y; overscroll-behavior: contain; flex: 1 1 0; min-height: 70px; overflow-y: auto; background: #161b22; border-radius: 12px; padding: 10px; position: relative; }
+  #studio .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #studio .part { border: 1px solid #3d5a75; border-radius: 9px; padding: 11px 13px; background: #22303a; font-size: 14px; touch-action: none; }
+  #studio .part.on { background: #1f6feb; border-color: #79c0ff; }
+  #studio .part.big { font-size: 17px; padding: 12px 18px; }
+  #studio .part:disabled { opacity: .35; }
+  #studio .note { color: #8b949e; font-size: 12px; margin: 0 0 8px; }
+  #studio .kb { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+  #studio .kb div { display: flex; gap: 4px; }
+  #studio .kb button { flex: 1 1 0; min-width: 0; border: 0; border-radius: 6px; padding: 9px 0; background: #30363d; font-size: 13px; }
+  #studio .kb .mod { background: #3b2e58; padding: 11px 0; }
+  #studio .kb button.on { background: #1f6feb; }
+  #studio input, #studio textarea { box-sizing: border-box; width: 100%; height: auto; min-height: 0; font-size: 16px; padding: 9px; background: #0d1117; color: #fff; border: 1px solid #444; border-radius: 8px; user-select: text; -webkit-user-select: text; }
+  #studio .bar { flex: none; min-height: 42px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: #c9d1d9; }
+  #studio .bar span { flex: none; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #studio .bar span.wide { flex: 1; max-width: none; white-space: normal; }
+  #studio .bar .del { flex: none; border: 0; border-radius: 8px; padding: 10px 14px; background: #6e2b2b; }
+  #studio .bname { font-size: 12px; color: #8b949e; margin: 0 0 3px; }
+  #studio .board { display: grid; grid-template-columns: repeat(6, 1fr); grid-auto-rows: 34px; gap: 4px; }
+  #studio .cell { border-radius: 7px; background: #161b22; color: #484f58; font-size: 11px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #studio .cell .ic { width: 16px; height: 16px; fill: currentColor; }
+  #studio .drop { border: 1px dashed #6e7681; border-radius: 7px; background: none; color: #6e7681; font-size: 12px; line-height: 1.1; padding: 1px 2px; overflow: hidden; word-break: break-all; touch-action: none; }
+  #studio .drop.has { border: 1px solid #3d5a75; background: #22303a; color: #e6edf3; }
+  #studio .drop.sel { outline: 2px solid #f0b72f; }
+  #studio .drop.over { background: #1f6feb; border-color: #79c0ff; color: #fff; }
+  #studio.armed .drop { border-color: #f0b72f; }
+  #studio .trash { position: absolute; inset: 0; border-radius: 12px; border: 2px dashed #da3633; background: rgba(60, 16, 16, .92); display: none; align-items: center; justify-content: center; font-size: 16px; }
+  #studio.moving .trash { display: flex; } #studio .trash.over { background: #a02a27; }
+  #ghost { position: fixed; z-index: 40; pointer-events: none; transform: translate(-50%, -130%) scale(1.1); padding: 11px 13px; border-radius: 9px; background: #1f6feb; color: #fff; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.6); }
+  /* シフト: 第1レイヤ（.l1）と第2レイヤ（.l2）を入れ替える */
+  .keys:not(.layer2) .l2, .keys.layer2 .l1 { display: none; }
+  .keys button.shift { background: #262b36; font-size: 18px; }
+  .keys.layer2 button.shift { background: #8250df; }
+  .keys.layer2.locked button.shift { background: #8250df; box-shadow: inset 0 -4px 0 #e2c5ff; }
+  textarea.locked { opacity: .5; }
+  #pair { position: fixed; inset: 0; background: #111; display: none; flex-direction: column;
+          align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; }
+  #pair input { font-size: 40px; width: 6em; text-align: center; letter-spacing: .3em; padding: 8px;
+                background: #1e1e1e; color: #fff; border: 1px solid #666; border-radius: 10px; }
+  #pair button { font-size: 20px; padding: 12px 32px; border-radius: 10px; border: 0; background: #2f81f7; color: #fff; }
+  #perr { color: #ff7b72; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<header><span><span id="flabel">Aura の入力欄</span> <button id="eye" hidden title="パスワードを表示／伏せる"></button></span><span><span id="sec"></span> <span id="st" class="ng">未接続</span> <span id="ms"></span><button id="cfgBtn" title="設定">⚙</button></span></header>
+<div id="cfg" hidden><div class="sheet">
+  <h3>設定</h3>
+  <button class="item" id="editBtn"><span>カスタムボタンを配置</span><b>開く</b></button>
+  <label><span>物理キーボードとして送る<small>組み合わせキーを、Aura につないだキーボードから押したのと同じにする（Claude の Ctrl+D などはオンで効きます）。オンの間は入力バーが隠れることがあります</small></span><input type="checkbox" id="optKbdDev"></label>
+  <details><summary>タッチパッド</summary>
+    <label><span>ダブルタップでドラッグ<small>2回目に触れたまま動かす。オンの間はクリックが0.3秒遅れます</small></span><input type="checkbox" id="optTapDrag"></label>
+    <label><span>ドラッグロック<small>指を離しても放さない。タップで放す</small></span><input type="checkbox" id="optDragLock"></label>
+  </details>
+  <details><summary>つながり</summary>
+    <label><span>Bluetooth でつなぐ<small id="bleNote">Aura のアプリ画面でもオンにしてください</small></span><input type="checkbox" id="optBle"></label>
+    <label><span>計測モード<small>Bluetooth と Wi-Fi の遅れを並べる。電池を少し多く使います</small></span><input type="checkbox" id="optMeter"></label>
+    <div id="lat"><span>遅れ（直近1分）</span><p></p></div>
+    <a id="certLink" href="/cert"><span>https の準備<small>最初に1回だけ。Safari で開いてください</small></span><b>開く ›</b></a>
+  </details>
+  <div class="foot"><button class="close">閉じる</button></div>
+</div></div>
+<div id="studio" hidden>
+  <div class="top"><b>カスタムボタン</b><button class="done">完了</button></div>
+  <div class="scope"><select aria-label="どのアプリのボタンか"></select><button class="reset" hidden>このアプリの分を消す</button></div>
+  <div class="tabs"></div>
+  <div class="parts"><div class="body"></div><div class="trash">ここに落とすと消えます</div></div>
+  <div class="bar"></div>
+  <div><p class="bname">1枚目</p><div class="board" data-l="l1"></div></div>
+  <div><p class="bname">2枚目（⇧ を押したとき）</p><div class="board" data-l="l2"></div></div>
+</div>
+<div id="bleBar" hidden><span></span><button class="go">つなぐ</button><button class="x">Wi-Fi に戻す</button></div>
+<div id="route" hidden><span></span><button class="go"></button><button class="x" title="閉じる">✕</button></div>
+<textarea id="in" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+          placeholder="Aura で入力欄を選んでください"></textarea>
+<div id="pad"><span id="padhelp">1本指: 移動 / タップ: クリック / 右端: スクロール / 右クリックは「右」キー<br>長押し: つかむ（動かすとドラッグ、離すと放す）</span><div id="scrollbar">⇕</div></div>
+<div class="keys" id="keys">
+  <button class="l1 sys" data-p="shortcuts" title="キーボードショートカット一覧（Meta + /）">？</button><button class="l1 mb" data-b="1">左</button><button class="l1 mb" data-b="4">中</button><button class="l1 mb" data-b="2">右</button><button class="l1" data-k="Backspace">⌫</button><button class="l2" data-k="Tab">Tab</button><button class="slot empty l2"></button><button class="slot empty l2"></button><button class="slot empty l2"></button><button class="slot empty l2"></button>
+  <button id="kbd" class="kbd"><svg class="ic" viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg><br><span>出す</span></button>
+  <button id="shift" class="shift" title="タップ: 第2レイヤ（1回押すと戻る） / 長押し: 第2レイヤに固定">⇧</button><button class="slot empty l1"></button><button class="slot empty l1"></button><button class="slot empty l1"></button><button class="l1 sys mic" data-p="voice" id="mic" title="音声入力（もう一度押すと確定）"><svg class="ic" viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg></button><button class="slot empty l2"></button><button class="slot empty l2"></button><button class="slot empty l2"></button><button class="slot empty l2"></button>
+  <button class="l1 sys" data-p="back">戻る</button><button class="l1 sys" data-p="apps">アプリ</button><button class="l1 sys" data-p="recents">タスク</button><button class="l1 sys" data-p="recenter" title="中心を再設定（Meta + R）">中心</button><button class="l1" data-k="Enter">⏎</button><button class="slot empty l2"></button><button class="slot empty l2"></button><button class="slot empty l2"></button><button class="slot empty l2"></button><button class="slot empty l2"></button>
+</div>
+<div id="pair">
+  <div>Aura に表示されている4桁の番号を入れてください<br><small>（このスマホでは最初の1回だけ）</small></div>
+  <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="one-time-code">
+  <button id="pairBtn">つなぐ</button>
+  <div id="perr"></div>
+</div>
+<script>
+(() => {
+  const st = document.getElementById('st');
+  const ta = document.getElementById('in');
+  const pairBox = document.getElementById('pair');
+  const codeIn = document.getElementById('code');
+  const perr = document.getElementById('perr');
+  const STORE = 'smartaura.token';
+  // Tailscale 経由（100.x / *.ts.net / 短い名前）なら通信は Tailscale が暗号化している
+  const viaTailscale = /^100\./.test(location.hostname) || /\.ts\.net$/.test(location.hostname) || !location.hostname.includes('.');
+  const sec = document.getElementById('sec');
+  function showSec(ble) {
+    sec.textContent = ble ? '🔒Bluetooth' : viaTailscale ? '🔒Tailscale' : '暗号化なし';
+    sec.title = ble ? 'Bluetooth のペアリングで通信を暗号化しています' : viaTailscale ? 'Tailscale が通信を暗号化しています' : '同じネットワークの他の機器から覗ける可能性があります。暗号化したい場合は Tailscale のアドレスで開いてください';
+    sec.style.color = ble || viaTailscale ? '#7ee787' : '#d29922';
+  }
+  showSec(false);
+  sec.onclick = () => alert(sec.title);
+  let token = localStorage.getItem(STORE);
+  let ws = null, queue = [];
+
+  // ---- 住所の切り替え（Tailscale ⇄ テザリングなどの LAN） ----
+  // 別の住所から移ってきたとき: #h=使い捨て番号 を合言葉に替える（番号入力なしで続けられる）
+  const handoff = new URLSearchParams(location.hash.slice(1)).get('h');
+  if (handoff) history.replaceState(null, '', location.pathname);
+  const redeemed = handoff ? fetch('/redeem', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ h: handoff }) })
+      .then(r => r.ok ? r.json() : null).then(j => { if (j && j.token) { token = j.token; localStorage.setItem(STORE, token); } }).catch(() => {})
+    : Promise.resolve();
+  const ROUTES = 'smartaura.routes';
+  const route = document.getElementById('route');
+  const routeText = route.querySelector('span'), routeGo = route.querySelector('.go');
+  let routeDismissed = false, routeOffer = null;
+  route.querySelector('.x').onclick = () => { route.hidden = true; routeDismissed = true; };
+  function showRoute(text, label, fn) {
+    if (routeDismissed) return;
+    routeText.textContent = text; routeGo.textContent = label; routeGo.onclick = fn; route.hidden = false;
+  }
+  // 指定の住所に WebSocket で仮につないで、ping の往復時間（中央値, ms）を測る。届かなければ null
+  function probe(host, n = 5) {
+    return new Promise(resolve => {
+      let w; const rtts = []; let t0 = 0, done = false;
+      const fin = v => { if (done) return; done = true; try { w.close(); } catch (e) {} resolve(v); };
+      setTimeout(() => fin(rtts.length ? rtts.sort((a, b) => a - b)[rtts.length >> 1] : null), 4000);
+      try { w = new WebSocket(`ws://${host}/ws?d=${encodeURIComponent(token)}`); } catch (e) { return fin(null); }
+      const ping = () => { t0 = performance.now(); w.send('{"t":"ping"}'); };
+      w.onopen = ping;
+      w.onmessage = ev => {
+        if (ev.data !== '{"t":"pong"}') return;
+        rtts.push(performance.now() - t0);
+        if (rtts.length >= n) fin(rtts.sort((a, b) => a - b)[rtts.length >> 1]); else setTimeout(ping, 150);
+      };
+      w.onerror = () => fin(null);
+    });
+  }
+  let probing = false, lastProbe = -1e9;
+  async function checkRoutes() {
+    if (location.protocol === 'https:' || opts.ble || probing || !token || performance.now() - lastProbe < 60000) return;
+    probing = true; lastProbe = performance.now();
+    try {
+      const r = await fetch(`/routes?d=${encodeURIComponent(token)}`); if (!r.ok) return;
+      const j = await r.json();
+      localStorage.setItem(ROUTES, JSON.stringify(j)); // LAN から離れたときに Tailscale の住所を案内するため
+      const lanHosts = j.lan.map(u => new URL(u).host);
+      if (lanHosts.includes(location.host)) { route.hidden = true; return; } // すでに LAN で開いている
+      const cur = await probe(location.host);
+      for (const h of lanHosts) {
+        const t = await probe(h);
+        // LAN に届いて、しかもはっきり速いときだけ案内する
+        if (t != null && cur != null && t < cur * 0.7 && cur - t > 15) {
+          routeOffer = h;
+          showRoute(`近くの直接の道が使えます（${Math.round(t)}ms ／ 今 ${Math.round(cur)}ms）`, '切り替える', async () => {
+            const r2 = await fetch(`/handoff?d=${encodeURIComponent(token)}`, { method: 'POST' }).catch(() => null);
+            const j2 = r2 && r2.ok ? await r2.json() : null;
+            location.href = `http://${h}/` + (j2 && j2.h ? `#h=${j2.h}` : '');
+          });
+          return;
+        }
+      }
+      if (routeOffer) { route.hidden = true; routeOffer = null; }
+    } catch (e) {} finally { probing = false; }
+  }
+  // LAN の住所で開いていて Aura に届かなくなったら（テザリングから離れた等）、Tailscale の住所を案内
+  let downSince = 0;
+  function onDisconnected() {
+    if (opts.ble) return;
+    if (!downSince) downSince = performance.now();
+    if (performance.now() - downSince < 6000) return;
+    let j = null; try { j = JSON.parse(localStorage.getItem(ROUTES) || 'null'); } catch (e) {}
+    const ts = j && j.ts && j.ts[0];
+    if (!ts || new URL(ts).host === location.host || !j.lan.some(u => new URL(u).host === location.host)) return;
+    showRoute('Aura に届きません。Tailscale の住所なら届くかもしれません', 'Tailscale で開く', () => { location.href = ts + '/'; });
+  }
+  function onConnected() {
+    downSince = 0;
+    if (route.hidden === false && routeGo.textContent === 'Tailscale で開く') route.hidden = true;
+    setTimeout(checkRoutes, 1500);
+  }
+
+  // ---- ペアリング（4桁番号 → 端末用の合言葉をもらって保存） ----
+  function showPair() {
+    pairBox.style.display = 'flex';
+    codeIn.value = ''; codeIn.focus();
+  }
+  async function pair() {
+    perr.textContent = '';
+    if (opts.ble) { if (ws && ws.raw) ws.raw({ t: 'pair', code: codeIn.value.trim() }); else perr.textContent = 'まだつながっていません'; return; }
+    const r = await fetch('/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                     body: JSON.stringify({ code: codeIn.value.trim() }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.token) { perr.textContent = j.error || '失敗しました'; codeIn.select(); return; }
+    token = j.token; localStorage.setItem(STORE, token);
+    pairBox.style.display = 'none';
+    connect();
+  }
+  document.getElementById('pairBtn').onclick = pair;
+  codeIn.addEventListener('input', () => { if (codeIn.value.length === 4) pair(); });
+
+  // ---- Bluetooth LE（⚙ でオンのとき）。WebSocket と同じ形で使えるようにする ----
+  // iPhone の Safari には Web Bluetooth が無いので、対応ブラウザ（Bluefy など）で開いたときだけ使える
+  const BLE_ID = n => `8f1d000${n}-5c3a-4b7e-9a52-1e6b7c0d4a11`;
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  let bleDev = null;
+  class BleSocket {
+    constructor(dev) {
+      this.readyState = 0; this.dev = dev; this.q = []; this.busy = false; this.chunk = 20; this.parts = []; this.lastFast = 0;
+      this.onDisc = () => this.end();
+      this.onVal = ev => this.receive(ev.target.value);
+      dev.addEventListener('gattserverdisconnected', this.onDisc);
+      this.open().catch(e => this.end(e));
+    }
+    async open() {
+      const g = await this.dev.gatt.connect();
+      const s = await g.getPrimaryService(BLE_ID(1));
+      this.w = await s.getCharacteristic(BLE_ID(2));
+      this.n = await s.getCharacteristic(BLE_ID(3));
+      this.n.addEventListener('characteristicvaluechanged', this.onVal);
+      await this.n.startNotifications(); // 初回はここで iPhone と Aura にペアリングの確認が出る
+      if (this.readyState !== 0) return;
+      if (token) {
+        this.raw({ t: 'auth', d: token });
+        this.authTimer = setTimeout(() => { if (this.readyState === 0) this.end(new Error('auth timeout')); }, 6000); // 返事がなければやり直す
+      } else showPair();
+    }
+    receive(v) {
+      const b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice();
+      this.parts.push(b.subarray(1));
+      if (b[0] !== 1) return;
+      const all = new Uint8Array(this.parts.reduce((n, p) => n + p.length, 0)); let i = 0;
+      for (const p of this.parts) { all.set(p, i); i += p.length; }
+      this.parts = [];
+      const data = dec.decode(all);
+      if (this.readyState === 1) { if (this.onmessage) this.onmessage({ data }); return; }
+      let m; try { m = JSON.parse(data); } catch (e) { return; }
+      if (m.t === 'paired') {
+        if (m.token) { token = m.token; localStorage.setItem(STORE, token); pairBox.style.display = 'none'; }
+        else { perr.textContent = m.error || '失敗しました'; codeIn.select(); }
+      } else if (m.t === 'authed') {
+        clearTimeout(this.authTimer);
+        if (!m.ok) { localStorage.removeItem(STORE); token = null; showPair(); return; }
+        this.chunk = Math.max(20, Math.min(m.mtu - 3, 512));
+        this.readyState = 1; if (this.onopen) this.onopen();
+      }
+    }
+    send(text, o) {
+      if (this.readyState !== 1) return;
+      o = o || JSON.parse(text);
+      // 送りきれずに残っている動きは、次の動きと足し合わせる（遅れを溜めない）
+      const last = this.q[this.q.length - 1];
+      if (BleSocket.fast(o) && last && BleSocket.fast(last) && last.op === o.op) { last.dx += o.dx; last.dy += o.dy; return; }
+      this.raw(BleSocket.fast(o) ? Object.assign({}, o) : o);
+    }
+    static fast(o) { return o.t === 'ptr' && (o.op === 'move' || o.op === 'scroll'); }
+    raw(o) { this.q.push(o); this.pump(); }
+    async pump() {
+      if (this.busy) return; this.busy = true;
+      try {
+        while (this.q.length && this.readyState < 2) {
+          const isFast = BleSocket.fast(this.q[0]);
+          if (isFast) { const wait = 15 - (performance.now() - this.lastFast); if (wait > 0) await new Promise(r => setTimeout(r, wait)); }
+          const o = this.q.shift();
+          if (isFast) { o.dx = Math.round(o.dx * 100) / 100; o.dy = Math.round(o.dy * 100) / 100; }
+          const b = enc.encode(JSON.stringify(o)), n = this.chunk - 1;
+          for (let i = 0; i < b.length; i += n) {
+            const part = b.subarray(i, i + n), f = new Uint8Array(part.length + 1);
+            f[0] = i + n >= b.length ? 1 : 0; f.set(part, 1);
+            // 動きは返事を待たずに速く、文字・キー・ボタンは返事を待って確実に送る
+            if ((isFast || o.t === 'ping') && b.length <= n && this.w.writeValueWithoutResponse) await this.w.writeValueWithoutResponse(f);
+            else if (this.w.writeValueWithResponse) await this.w.writeValueWithResponse(f);
+            else await this.w.writeValue(f);
+          }
+          if (isFast) this.lastFast = performance.now();
+        }
+      } catch (e) { this.end(e); } finally { this.busy = false; }
+    }
+    end(e) { // 切れた・失敗した
+      if (this.readyState === 3) return;
+      if (e) console.warn('ble', e);
+      this.detach(); if (this.onclose) this.onclose(e);
+    }
+    close() { if (this.readyState !== 3) this.detach(); }
+    detach() {
+      this.readyState = 3; this.q = []; clearTimeout(this.authTimer);
+      this.dev.removeEventListener('gattserverdisconnected', this.onDisc);
+      if (this.n) this.n.removeEventListener('characteristicvaluechanged', this.onVal);
+      try { this.dev.gatt.disconnect(); } catch (e) {}
+    }
+  }
+  const bleBar = document.getElementById('bleBar');
+  function showBle(text, canPick) {
+    bleBar.querySelector('span').textContent = text;
+    bleBar.querySelector('.go').hidden = !canPick; bleBar.hidden = false;
+    st.textContent = '未接続'; st.className = 'ng';
+  }
+  // 機器を選ぶ画面は、ボタンを押したときにしか出せない決まり
+  async function pickBle() {
+    if (!navigator.bluetooth) { connect(); return; }
+    try { bleDev = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE_ID(1)] }] }); }
+    catch (e) { showBle('Aura を選べませんでした（' + (e.message || e.name || e) + '）', true); return; }
+    connect();
+  }
+  bleBar.querySelector('.go').onclick = pickBle;
+  bleBar.querySelector('.x').onclick = () => setBle(false);
+  function setBle(on) {
+    opts.ble = on; document.getElementById('optBle').checked = on; localStorage.setItem(OPT, JSON.stringify(opts));
+    if (on && !bleDev) { if (ws) { ws.onclose = null; ws.onmessage = null; try { ws.close(); } catch (e) {} ws = null; } showSec(true); pickBle(); }
+    else if (token || on) connect(); else { if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} ws = null; } bleBar.hidden = true; showSec(false); showPair(); }
+  }
+
+  // ---- WebSocket ----
+  let lastRx = 0;
+  // ping を出した順に覚えておき、返事が来た順に往復時間にする（どちらの経路も順番は入れ替わらない）
+  class Meter {
+    constructor() { this.reset(); }
+    reset() { this.out = []; this.v = []; }
+    sent() { this.out.push(performance.now()); }
+    skip() { this.out.fill(null); }
+    got() { const t = this.out.shift(), n = performance.now(); if (t) this.v.push({ at: n, ms: n - t }); }
+    stat() {
+      const n = performance.now(); this.v = this.v.filter(x => n - x.at < 60000);
+      if (this.v.length < 3) return null;
+      const a = this.v.map(x => x.ms).sort((x, y) => x - y);
+      return { mid: Math.round(a[a.length >> 1]), slow: Math.round(a[Math.min(a.length - 1, Math.floor(a.length * .95))]), n: a.length };
+    }
+  }
+  const meters = { ble: new Meter(), wifi: new Meter() };
+  let live = meters.wifi; // いま使っている接続のほう
+  function ping() { if (ws && ws.readyState === 1) live.sent(); send({ t: 'ping' }); }
+  const PONG = '{"t":"pong"}';
+  function connect() {
+    let opened = false;
+    if (ws) { ws.onclose = null; ws.onmessage = null; try { ws.close(); } catch (e) {} ws = null; }
+    showSec(opts.ble); if (!opts.ble) bleBar.hidden = true;
+    if (opts.ble) {
+      if (!navigator.bluetooth) { showBle(window.isSecureContext ? 'このブラウザは Bluetooth に対応していません。Bluefy で開いてください' : 'このブラウザでは Bluetooth が使えません。⚙ の「https の準備」を済ませて、Bluefy で開いてください', false); return; }
+      if (!bleDev) { showBle('Bluetooth で Aura につなぎます', true); return; }
+      st.textContent = 'Bluetooth 接続中…'; st.className = 'ng';
+      ws = new BleSocket(bleDev);
+    } else ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?d=${encodeURIComponent(token)}`);
+    lastRx = performance.now();
+    const m0 = live = opts.ble ? meters.ble : meters.wifi; m0.reset();
+    ws.onmessage = ev => { lastRx = performance.now(); if (ev.data === PONG) { m0.got(); return; } try { const m = JSON.parse(ev.data); if (m.t === 'field') showField(m); if (m.t === 'caps') setCaps(m); if (m.t === 'slots') setSlots(m.d); if (m.t === 'voice') setVoice(m); if (m.t === 'away') setAway(m); } catch (e) {} };
+    ws.onopen = () => { opened = true; bleBar.hidden = true; st.textContent = '接続中'; st.className = 'ok'; queue.splice(0).forEach(m => ws.send(m)); onConnected(); };
+    ws.onclose = async () => {
+      st.textContent = '再接続中…'; st.className = 'ng'; onDisconnected();
+      if (opts.ble) { bleBar.hidden = false; bleBar.querySelector('span').textContent = 'Bluetooth が切れました。つなぎ直しています（続くときは選び直してください）'; bleBar.querySelector('.go').hidden = false; }
+      else if (!opened) {
+        // 合言葉が無効になった（Aura側で消された等）なら、番号入力に戻る
+        const r = await fetch(`/check?d=${encodeURIComponent(token)}`).catch(() => null);
+        if (r && r.status === 403) { localStorage.removeItem(STORE); token = null; showPair(); return; }
+      }
+      setTimeout(() => { if (ws && ws.readyState === 3) connect(); }, 1000);
+    };
+  }
+  function send(o) {
+    const m = JSON.stringify(o);
+    if (ws && ws.readyState === 1) ws.send(m, o);
+    else if (o.t !== 'ptr' && o.t !== 'ping') queue.push(m); // ポインタの動きは溜めない（つながった瞬間に飛ぶので）
+  }
+  redeemed.then(() => { if (token || opts.ble) connect(); else showPair(); });
+  // 生存確認: 3秒ごとに ping、8秒なにも返ってこなければ死んだとみなしてつなぎ直す
+  // （Wi-Fi の切り替えやスリープで、切れたことに気づけない接続が残ることがあるため）
+  let lastTick = performance.now();
+  setInterval(() => {
+    // Bluetooth: 画面を離れて止まっていた直後は、古い時刻で「切れた」と決めつけず、返事を待ち直す
+    const gap = performance.now() - lastTick; lastTick = performance.now();
+    if (opts.ble && gap > 5000) lastRx = performance.now();
+    if (!token || !ws) return;
+    if (ws.readyState === 1) {
+      ping();
+      if (performance.now() - lastRx > 8000) { st.textContent = '再接続中…'; st.className = 'ng'; onDisconnected(); connect(); }
+      else checkRoutes(); // 1分おきに、速い住所が使えないか見る
+    } else if (ws.readyState === 3) { onDisconnected(); connect(); }
+  }, 3000);
+  document.addEventListener('visibilitychange', () => {
+    if (opts.ble && ws && ws.readyState === 0) return; // ペアリングの確認中に邪魔しない
+    if (opts.ble && ws && ws.readyState === 1 && document.visibilityState === 'visible') { lastRx = performance.now(); ping(); return; } // 生きているか確かめてから
+    if (document.visibilityState === 'visible' && token && (!ws || ws.readyState !== 1 || performance.now() - lastRx > 4000)) connect();
+  });
+
+  // ---- タッチパッド（入力欄と同じ画面。触ってもスマホのキーボードは閉じない） ----
+  // ---- 触覚（トクッという軽い振動） ----
+  // iPhone の Safari には振動の命令（navigator.vibrate）が無い。代わりに、iOS 18 からの
+  // 「スイッチ型のチェックボックス」を切り替えるとシステムの軽い触覚が鳴る仕組みを、見えない所で使う
+  const hapticSw = document.createElement('input');
+  hapticSw.type = 'checkbox'; hapticSw.setAttribute('switch', ''); hapticSw.id = 'hapticSw';
+  const hapticLabel = document.createElement('label');
+  hapticLabel.htmlFor = 'hapticSw';
+  for (const el of [hapticSw, hapticLabel]) {
+    el.style.cssText = 'position:fixed;left:-100px;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+    el.tabIndex = -1; el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(el);
+  }
+  function haptic(ms) {
+    if (navigator.vibrate) { navigator.vibrate(ms); return; }
+    const prev = document.activeElement;
+    try { hapticLabel.click(); } catch (e) {}
+    if (prev && document.activeElement !== prev && prev.focus) prev.focus({ preventScroll: true }); // キーボードを閉じさせない
+  }
+
+  const pad = document.getElementById('pad');
+  const padHelp = document.getElementById('padhelp');
+  const PAD_HELP = padHelp.innerHTML;
+  let pointerOk = false;
+  function setCaps(m) {
+    const wasOk = pointerOk;
+    pointerOk = !!m.pointer;
+    lockSlots();
+    // 仮想キーボードの設定は、このスマホの設定に合わせる（Shizuku 側が起動し直した時も）
+    if (pointerOk && !wasOk && typeof opts !== 'undefined') send({ t: 'ptr', op: 'kbdDev', on: opts.kbdDev });
+    clearTimeout(offTimer);
+    if (pointerOk) { pad.classList.remove('off'); padHelp.innerHTML = PAD_HELP; }
+    // つなぎ直しの一瞬だけ警告が出ないよう、少し待ってから出す
+    else offTimer = setTimeout(() => showPadOff(m.mouseStatus || ''), pad.classList.contains('off') ? 0 : 1200);
+  }
+  let offTimer = 0;
+  function showPadOff(status) {
+    const perm = status.includes('許可');
+    const b = document.createElement('b');
+    b.textContent = '⚠ ' + (status || 'タッチパッドが使えません');
+    padHelp.replaceChildren(b, perm ? 'Aura の Shizuku でこのアプリを許可してください' : 'Aura で Shizuku アプリを開いて起動してください',
+      document.createElement('br'), 'それまでタッチパッドと、左・中・右・戻るなどのボタンは使えません');
+    pad.classList.add('off');
+  }
+  // パッドに触れても入力欄のフォーカス（=スマホのキーボード）を外さない
+  pad.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+  pad.addEventListener('mousedown', e => e.preventDefault());
+
+  const touches = new Map();     // pointerId -> {x,y}
+  let accX = 0, accY = 0, sAccX = 0, sAccY = 0, raf = 0;
+  let downAt = 0, moved = 0, maxFingers = 0, holdTimer = 0, holding = false, edgeScroll = false;
+  const sbar = document.getElementById('scrollbar');
+  function flushMove() {
+    raf = 0;
+    if (accX || accY) { send({ t: 'ptr', op: 'move', dx: accX, dy: accY }); accX = accY = 0; }
+    // 溜めずに毎コマ送る（何目盛り回すかは、端数の持ち越しも含めて Aura 側で決める）
+    if (sAccX || sAccY) { send({ t: 'ptr', op: 'scroll', dx: sAccX * 3, dy: sAccY * 3 }); sAccX = sAccY = 0; }
+  }
+  function queueMove() { if (!raf) raf = requestAnimationFrame(flushMove); }
+  // ドラッグロック: ドラッグ中に指を離しても押したまま。次に触れて動かせば続き、動かさずに離せば放す
+  let dragLocked = false, lockedTouch = false;
+  function release() {
+    dragLocked = false; lockedTouch = false;
+    if (!holding) return;
+    holding = false; pad.classList.remove('dragging');
+    send({ t: 'ptr', op: 'up' });
+  }
+  // 2本指タップ（右クリック）・2本指スクロールを使うか。いまは使わない（右クリックは「右」キー、スクロールは右端の帯）
+  const TWO_FINGER = false;
+
+  // ---- 設定（このスマホのブラウザに保存） ----
+  const OPT = 'smartaura.opts';
+  const opts = Object.assign({ tapDrag: false, dragLock: false, kbdDev: false, ble: false, meter: false }, (() => { try { return JSON.parse(localStorage.getItem(OPT) || '{}'); } catch (e) { return {}; } })());
+  // Aura の外（https の置き場）に置いた版。Aura の Web サーバには届かないので Bluetooth だけで使う（tools/make_pages.py が印を付ける）
+  const BLE_ONLY = !!document.querySelector('meta[name="ble-only"]');
+  if (BLE_ONLY) {
+    opts.ble = true;
+    document.getElementById('optBle').closest('label').hidden = true;
+    document.querySelector('#bleBar .x').hidden = true;
+    document.getElementById('certLink').remove();
+  }
+  const cfg = document.getElementById('cfg'), optTapDrag = document.getElementById('optTapDrag');
+  optTapDrag.checked = opts.tapDrag;
+  const optBle = document.getElementById('optBle');
+  optBle.checked = opts.ble;
+  optBle.addEventListener('change', () => setBle(optBle.checked));
+  optTapDrag.addEventListener('change', () => { opts.tapDrag = optTapDrag.checked; localStorage.setItem(OPT, JSON.stringify(opts)); });
+  const optKbdDev = document.getElementById('optKbdDev');
+  optKbdDev.checked = opts.kbdDev;
+  optKbdDev.addEventListener('change', () => { opts.kbdDev = optKbdDev.checked; localStorage.setItem(OPT, JSON.stringify(opts)); send({ t: 'ptr', op: 'kbdDev', on: opts.kbdDev }); });
+  const optDragLock = document.getElementById('optDragLock');
+  optDragLock.checked = opts.dragLock;
+  optDragLock.addEventListener('change', () => { opts.dragLock = optDragLock.checked; localStorage.setItem(OPT, JSON.stringify(opts)); if (!opts.dragLock && dragLocked) release(); });
+  // ---- つながりの遅れ（ふだんの状態を見る） ----
+  // 今の接続は、もともと3秒ごとに送っている生存確認の往復時間を使うので、余計な通信はしない。
+  // 計測モードの間だけ 0.5秒ごとに増やし、Bluetooth で使っている時は比較用に Wi-Fi も裏でつないでおく
+  const latOut = document.querySelector('#lat p'), msOut = document.getElementById('ms'), optMeter = document.getElementById('optMeter');
+  let side = null, sideAt = 0;
+  optMeter.checked = opts.meter;
+  optMeter.addEventListener('change', () => { opts.meter = optMeter.checked; localStorage.setItem(OPT, JSON.stringify(opts)); tickLat(); });
+  function closeSide() { if (side) { side.onmessage = side.onopen = null; try { side.close(); } catch (e) {} side = null; } }
+  function tickLat() {
+    const seen = document.visibilityState === 'visible';
+    if (opts.meter && seen) {
+      if (ws && ws.readyState === 1) ping();
+      if (opts.ble && token && !BLE_ONLY) {
+        if ((!side || side.readyState > 1) && performance.now() - sideAt > 5000) {
+          sideAt = performance.now(); closeSide(); meters.wifi.reset();
+          const w = side = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?d=${encodeURIComponent(token)}`);
+          w.onmessage = ev => { if (ev.data === PONG) meters.wifi.got(); };
+        }
+        if (side && side.readyState === 1) { meters.wifi.sent(); side.send('{"t":"ping"}'); }
+      } else closeSide();
+    } else closeSide();
+    showLat();
+  }
+  function showLat() {
+    const b = meters.ble.stat(), w = meters.wifi.stat(), on = ws && ws.readyState === 1, now = opts.ble ? b : w;
+    msOut.textContent = !on || !now ? '' : opts.meter && opts.ble && w ? `BT ${b.mid} / Wi-Fi ${w.mid}ms` : `${now.mid}ms`;
+    if (cfg.hidden) return;
+    const row = (name, x, none) => `${name}: ${x ? `ふだん ${x.mid} / 遅いとき ${x.slow} ミリ秒` : none}`;
+    let t = row('Bluetooth', b, opts.ble ? 'まだ分かりません' : 'Bluetooth でつないでいる間だけ見られます') + '\n' +
+      row('Wi-Fi', w, !opts.ble ? 'まだ分かりません' : opts.meter ? 'つないでいます…' : '計測モードをオンにすると見られます');
+    if (b && w && b.n >= 20 && w.n >= 20) {
+      const d = w.mid - b.mid;
+      t += '\n→ ' + (Math.abs(d) < 5 ? 'ほぼ同じ速さ' : `${d > 0 ? 'Bluetooth' : 'Wi-Fi'} のほうが約${Math.abs(d)}ミリ秒速い`);
+    }
+    latOut.textContent = t;
+  }
+  setInterval(tickLat, 500);
+  document.addEventListener('visibilitychange', () => { meters.ble.skip(); meters.wifi.skip(); }); // 止まっていた間の分は数えない
+  document.getElementById('cfgBtn').addEventListener('click', () => { endTyping(); cfg.hidden = false; showLat(); });
+  cfg.querySelector('.close').addEventListener('click', () => { cfg.hidden = true; });
+  cfg.addEventListener('click', e => { if (e.target === cfg) cfg.hidden = true; });
+
+  // ダブルタップ・ドラッグ（Linux の libinput と同じ形）:
+  // タップではボタンを押す信号だけ送り、放すのは 0.3秒待つ。その間にまた触れたら押したままにして、
+  // 動かせばそのままドラッグ、動かさずに離せばダブルクリック。最初のタップが別のクリックとして出ない
+  const TAP_WAIT = 300;
+  let tapPressed = false, tapUpTimer = 0, tapArmed = false;
+  function tapUpNow() { if (!tapPressed) return; clearTimeout(tapUpTimer); tapPressed = false; send({ t: 'ptr', op: 'up' }); }
+  pad.addEventListener('pointerdown', e => {
+    endTyping(); // パッドを触った = 打つのは終わった
+    if (!TWO_FINGER && touches.size >= 1) { moved += 99; clearTimeout(holdTimer); return; } // 2本目の指は無視（タップにもならない）
+    pad.setPointerCapture(e.pointerId);
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 1) {
+      downAt = performance.now(); moved = 0; maxFingers = 1;
+      clearTimeout(holdTimer);
+      lockedTouch = dragLocked;
+      tapArmed = !lockedTouch && tapPressed;
+      if (tapArmed) clearTimeout(tapUpTimer); // 放すのを待っている間にまた触れた → 押したまま様子を見る
+      // 右端の帯から始めた指はスクロール専用
+      const r = sbar.getBoundingClientRect();
+      edgeScroll = e.clientX >= r.left - 8;
+      pad.classList.toggle('scrolling', edgeScroll);
+      if (edgeScroll && tapArmed) { tapUpNow(); tapArmed = false; }
+      if (edgeScroll || lockedTouch) return;
+      // 長押し = ボタンを押したまま。そのまま動かせばドラッグ、離せば放す
+      holdTimer = setTimeout(() => {
+        if (moved < 8 && touches.size === 1) {
+          holding = true; pad.classList.add('dragging');
+          if (tapArmed) { tapPressed = false; tapArmed = false; } // ボタンはもう押してある
+          else send({ t: 'ptr', op: 'down' });
+          haptic(25);
+        }
+      }, 200); // 長押しとみなすまでの時間（コンピュートパックのタッチパッドの感覚に合わせて 0.2秒）
+    } else {
+      clearTimeout(holdTimer);
+    }
+    maxFingers = Math.max(maxFingers, touches.size);
+  });
+  pad.addEventListener('pointermove', e => {
+    const p = touches.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (edgeScroll) {
+      sAccY += dy * 1.6; // 帯は短いので少し多めに
+    } else if (tapArmed && !holding && touches.size === 1) {
+      // ダブルタップのあと動かした → 押したままのボタンでそのままドラッグ
+      clearTimeout(holdTimer);
+      holding = true; tapPressed = false; tapArmed = false; pad.classList.add('dragging');
+      haptic(25);
+      accX += dx; accY += dy;
+    } else if (touches.size >= 2 && !holding) {
+      if (e.pointerId === touches.keys().next().value) { sAccX += dx; sAccY += dy; }
+    } else {
+      // 速さに応じてなめらかに加速（段差のある加速はカクつきの元）
+      const v = Math.hypot(dx, dy), acc = 1 + Math.min(1.6, v * v / 120);
+      accX += dx * acc; accY += dy * acc;
+    }
+    queueMove();
+  });
+  function up(e) {
+    if (!touches.delete(e.pointerId)) return;
+    if (touches.size === 0) {
+      clearTimeout(holdTimer);
+      if (raf) { cancelAnimationFrame(raf); flushMove(); } // 指を離す前の残りの動きも送る
+      if (edgeScroll) { edgeScroll = false; pad.classList.remove('scrolling'); }
+      else if (holding) {
+        if (lockedTouch && moved < 8) release();               // ロック中に動かさずタップ → 放す
+        else if (opts.dragLock) { dragLocked = true; lockedTouch = false; } // 指を離しても押したまま
+        else release();
+      }
+      else if (tapArmed) {
+        // 2回目のタップ（動かさなかった）→ 1回目を放して、もう1回クリック = ダブルクリック
+        tapUpNow();
+        send({ t: 'ptr', op: 'tap' });
+      } else if (performance.now() - downAt < 300 && moved < 8) {
+        if (maxFingers >= 2) send({ t: 'ptr', op: 'right' });
+        else if (opts.tapDrag) {
+          send({ t: 'ptr', op: 'down' });
+          tapPressed = true;
+          tapUpTimer = setTimeout(tapUpNow, TAP_WAIT);
+        } else send({ t: 'ptr', op: 'tap' });
+      }
+      tapArmed = false;
+      sAccX = sAccY = 0;
+    }
+  }
+  pad.addEventListener('pointerup', up);
+  pad.addEventListener('pointercancel', up);
+  // ボタン・パッドの長押しで出るメニュー（コピー等）を止める
+  // iOS Safari はダブルタップ拡大・ピンチ拡大を viewport 指定だけでは止めないので、ここでも止める
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', e => {
+    const t = performance.now();
+    // ボタンは touch-action: manipulation で拡大しないので除外（止めるとボタンの連打が効かなくなる）
+    if (t - lastTouchEnd < 350 && e.target !== ta && !e.target.closest('button')) e.preventDefault();
+    lastTouchEnd = t;
+  }, { passive: false });
+  document.addEventListener('gesturestart', e => e.preventDefault());
+  document.addEventListener('contextmenu', e => { if (e.target !== ta) e.preventDefault(); });
+  document.querySelectorAll('.keys button[data-p]').forEach(b => {
+    b.addEventListener('mousedown', ev => ev.preventDefault());
+    // 🎤 は IME 側で音声入力 IME に切り替える（タッチパッドが使えなくても動く）
+    b.addEventListener('click', () => { endTyping(); send(b.dataset.p === 'voice' ? { t: 'voice' } : { t: 'ptr', op: b.dataset.p }); });
+  });
+
+  // ---- 音声入力の状態（🎤 が赤く点滅している間は聞き取り中。もう一度押すと確定） ----
+  const mic = document.getElementById('mic');
+  const ICON_MIC = '<svg class="ic" viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg>', ICON_STOP = '<svg class="ic" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></svg>';
+  // 音声入力キーボードに切り替え中は、この IME が入力欄から外れている → 入力欄とキーは使えないようにする
+  let voiceLock = false;
+  // 物理キーボードを打ったので Aura が Gboard に切り替えている間（この IME は外れている）
+  let hwAway = false;
+  function setAway(m) {
+    hwAway = m.mode === 'hw';
+    updateLocks(); updateKbd();
+    if (!hwAway) showField(cur || {});
+  }
+  function setVoice(m) {
+    mic.classList.toggle('on', m.state === 'listening');
+    mic.innerHTML = m.state === 'listening' ? ICON_STOP : ICON_MIC;
+    voiceLock = m.state === 'listening' && m.via === 'ime';
+    updateLocks();
+    if (m.state === 'error' && m.msg) { flabel.textContent = '🎤 ' + m.msg; setTimeout(() => showField(cur || {}), 3000); }
+  }
+
+  // 入力欄が選ばれていない時は 🎤 も入力系のキーも押せない。音声入力キーボード中は 🎤（止める）だけ押せる
+  function updateLocks() {
+    const active = !!(cur && cur.active);
+    const typing = active && !voiceLock && !hwAway;
+    document.querySelectorAll('.keys button[data-k]').forEach(b => {
+      // 音声入力中・物理キーボード中も ⌫ だけは使える（IME が外れているので Shizuku 経由で送る）
+      b.disabled = !typing && !(b.dataset.k === 'Backspace' && (voiceLock || hwAway) && pointerOk);
+    });
+    mic.disabled = !(active || voiceLock);
+    lockSlots();
+    // ta.readOnly は使わない: 一瞬でも読み取り専用になると iPhone でキーボードが出なくなり、戻っても出ないため。
+    // 打てない間に打った分は pushEdit が元に戻す
+    ta.classList.toggle('locked', !typing);
+    if (hwAway) {
+      if (document.activeElement === ta) ta.blur();
+      flabel.textContent = '物理キーボードで入力中（Gboard）… 右の「戻す」でこの入力に戻ります';
+      ta.placeholder = '物理キーボードの入力中は、ここからは入力できません';
+    }
+    if (voiceLock) {
+      if (document.activeElement === ta) ta.blur();
+      flabel.textContent = '音声入力中（Google）… 🎤 の ■ で戻ります';
+      ta.placeholder = '音声入力中は、ここからは入力できません';
+    }
+  }
+
+  // ---- Aura の入力欄をそのまま映して編集する ----
+  // ・Aura から届いた内容（カーソル前後それぞれ最大2000字）をこの欄に表示し、カーソル位置も合わせる
+  // ・ここで打つ／消す／変換する → 前回の内容との差分を「この範囲をこの文字に置き換え」で Aura に送る
+  // ・ここでカーソルや選択範囲を動かす → Aura の選択範囲も同じに
+  // ・自分が触った直後(0.5秒)と変換中は、Aura からの更新で欄を上書きしない（打っている途中が崩れないように）
+  const flabel = document.getElementById('flabel');
+  const eye = document.getElementById('eye');
+  const EYE_ON = '<svg viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>', EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z"/></svg>';
+  eye.addEventListener('pointerdown', e => e.preventDefault());
+  eye.addEventListener('click', () => { lastLocal = 0; send({ t: 'reveal', on: !eye.dataset.on }); });
+  let cur = null;          // 最後に届いた内容
+  let base = 0;            // この欄の先頭が Aura の欄の何文字目か
+  let shown = '';          // Aura 側にもこの内容が入っているはず、という値
+  let composing = false, lastLocal = 0, pending = null, ignoreSelUntil = 0, lastSel = '';
+  const now = () => performance.now();
+
+  // ---- キーボードボタン（自分で押したときだけスマホのキーボードを出す／しまう） ----
+  let maxH = window.innerHeight;
+  const kbdBtn = document.getElementById('kbd');
+  // キーボードが出ていると画面の高さが縮む（interactive-widget=resizes-content）
+  // iPhone の Safari はキーボードが出ても innerHeight が変わらないので、visualViewport の高さで見る
+  const viewH = () => (window.visualViewport ? Math.min(window.visualViewport.height, window.innerHeight) : window.innerHeight);
+  const keyboardShown = () => document.activeElement === ta && viewH() < maxH - 120;
+  function updateKbd() {
+    if (hwAway) { kbdBtn.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg><br><span>戻す</span>'; kbdBtn.classList.add('back'); return; }
+    kbdBtn.classList.remove('back');
+    const open = keyboardShown();
+    kbdBtn.innerHTML = open ? '<svg class="ic" viewBox="0 0 24 24"><path d="M20 3H4c-1.1 0-1.99.9-1.99 2L2 15c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 3h2v2h-2V6zm0 3h2v2h-2V9zM8 6h2v2H8V6zm0 3h2v2H8V9zm-1 2H5V9h2v2zm0-3H5V6h2v2zm9 7H8v-2h8v2zm0-4h-2V9h2v2zm0-3h-2V6h2v2zm3 3h-2V9h2v2zm0-3h-2V6h2v2zm-7 15l4-4H8l4 4z"/></svg><br><span>しまう</span>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg><br><span>出す</span>';
+    kbdBtn.classList.toggle('open', open);
+  }
+  addEventListener('resize', () => { maxH = Math.max(maxH, window.innerHeight); updateKbd(); });
+  if (window.visualViewport) visualViewport.addEventListener('resize', () => setTimeout(updateKbd, 50));
+  ta.addEventListener('focus', () => setTimeout(updateKbd, 300));
+  // Bluefy などアプリ内蔵のブラウザは、キーボードが出ると画面全体を上へずらすことがある（Safari ではずれない）。
+  // ページは一番上に固定し、それでもずれた分は押し戻す。Safari の動きは変えない
+  if (/iPhone|iPad/.test(navigator.userAgent) && !/Safari\//.test(navigator.userAgent)) {
+    document.documentElement.classList.add('inapp');
+    const vv = window.visualViewport;
+    // キーボードの分だけ表示範囲を縮められても、Safari と同じくページの大きさは変えない（下がキーボードに隠れる）。
+    // 大きさを覚え直すのは、キーボードが出ていない時・広くなった時（全画面）・向きが変わった時だけ
+    let fullH = 0, fullW = 0;
+    const fit = () => {
+      const h = window.innerHeight, w = window.innerWidth;
+      if (document.activeElement !== ta || h > fullH || w !== fullW) {
+        fullH = h; fullW = w; document.documentElement.style.setProperty('--full', h + 'px');
+      }
+    };
+    let fitTimer = 0;
+    const fitLater = () => { clearTimeout(fitTimer); fitTimer = setTimeout(fit, 450); }; // しまう動きの途中の高さを覚えない
+    fit();
+    addEventListener('resize', () => { if (window.innerHeight > fullH || window.innerWidth !== fullW) fit(); else fitLater(); });
+    ta.addEventListener('blur', fitLater);
+    const pin = () => {
+      if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+      const y = vv && document.activeElement === ta ? Math.round(vv.offsetTop) : 0;
+      document.body.style.transform = y > 0 ? `translateY(${y}px)` : '';
+    };
+    const pinSoon = () => { pin(); for (const t of [50, 150, 300, 500]) setTimeout(pin, t); }; // キーボードの動きが終わるまで追う
+    if (vv) { vv.addEventListener('resize', pinSoon); vv.addEventListener('scroll', pin); }
+    addEventListener('scroll', pin);
+    ta.addEventListener('focus', pinSoon); ta.addEventListener('blur', pinSoon);
+  }
+  ta.addEventListener('blur', () => setTimeout(updateKbd, 300));
+  kbdBtn.addEventListener('mousedown', e => e.preventDefault()); // 押した瞬間にフォーカスが外れないように
+  kbdBtn.addEventListener('click', () => {
+    if (hwAway) { send({ t: 'restore' }); return; }
+    if (keyboardShown()) { ta.blur(); }
+    else {
+      // フォーカス済みでキーボードだけ閉じている時は当て直す（同じ操作の中で blur → focus）
+      if (document.activeElement === ta) ta.blur();
+      ta.readOnly = false;
+      ta.focus({ preventScroll: true });
+    }
+    setTimeout(updateKbd, 300);
+  });
+
+  function showField(m) {
+    if (composing || editTimer || now() - lastLocal < 500) { pending = m; return; }
+    pending = null;
+    cur = m;
+    compAt = -1;
+    onFieldActive(m.active);
+    if (!m.active) {
+      eye.hidden = true;
+      shown = ''; base = 0; ta.value = '';
+      ta.placeholder = 'Aura で入力欄を選んでください';
+      flabel.textContent = 'Aura の入力欄（未選択）';
+      updateLocks();
+      return;
+    }
+    const app = m.appName || m.app || '';
+    if (m.app && m.app !== curApp.pkg) { curApp = { pkg: m.app, name: app }; drawSlots(); } // アプリごとのボタン
+    flabel.textContent = (app ? app + ' の' : 'Aura の') + (m.password ? 'パスワード欄' : '入力欄');
+    flabel.title = m.app || '';
+    // パスワード欄なら目のマーク（押すと見せる／伏せる）。見せている間は伏字の目に変わる
+    eye.hidden = !m.password;
+    eye.innerHTML = m.revealed ? EYE_OFF : EYE_ON;
+    eye.dataset.on = m.revealed ? '1' : '';
+    updateLocks();
+    ta.placeholder = m.hint || '';
+    const v = m.before + m.sel + m.after;
+    base = m.selStart >= 0 ? m.selStart - m.before.length : 0;
+    shown = v;
+    if (ta.value !== v) ta.value = v;
+    ignoreSelUntil = now() + 150;
+    ta.setSelectionRange(m.before.length, m.before.length + m.sel.length);
+    lastSel = (base + m.before.length) + ':' + (base + m.before.length + m.sel.length);
+  }
+  // Aura からの更新は、スマホで打っている最中（変換中・直後0.5秒）は後回しにする。
+  // 変換候補を選んでいる間は何も打たれないので、時間で区切って上書きすると変換が消える。
+  // iPhone が変換の終わりを出さないまま止まった場合は、パッドやボタンに触った時点で「打ち終わり」とみなす
+  let lastInputAt = 0;
+  // iPhone が変換の終わりを出さないまま止まった時: 打ち終わりとみなして、Aura 側の「変換中」も確定させる
+  function endTyping() { if (composing && now() - lastInputAt > 300) { composing = false; if (compAt >= 0) scheduleEdit(); } }
+  setInterval(() => { if (pending && !composing && !editTimer && now() - lastLocal >= 500) showField(pending); }, 150);
+  // Aura で入力欄から外れたら（送信・別の所をクリックなど）、少し待ってからスマホのキーボードも閉じる。
+  // ブラウザの欄などは一瞬だけ外れて戻ることがあるので、0.6秒続いたときだけ
+  let inactiveTimer = 0;
+  function onFieldActive(active) {
+    clearTimeout(inactiveTimer);
+    if (!active) inactiveTimer = setTimeout(() => {
+      if (!(cur && cur.active) && document.activeElement === ta) { composing = false; ta.blur(); }
+    }, 600);
+  }
+
+  function pushEdit() {
+    if (!cur || !cur.active || cur.password || voiceLock) { ta.value = shown; return; }
+    let v = ta.value, enter = false;
+    if (!cur.multi && v.includes('\n')) {      // 1行の欄で改行 → 改行は入れずに Enter（検索・送信など）
+      const pos = ta.selectionStart - (v.slice(0, ta.selectionStart).split('\n').length - 1);
+      v = v.replace(/\n/g, ''); ta.value = v; ta.setSelectionRange(pos, pos); enter = true;
+    }
+    // 変換中: 変換中の文字全体を「変換中」として送る（Aura でも下線つきで出る）。変換が終わったら同じ範囲を確定として送る
+    if (compAt >= 0) {
+      const n = v.length - compL0;
+      if (n >= 0 && v.slice(0, compAt) === shown.slice(0, compAt) && v.slice(compAt + n) === shown.slice(compAt + compSent)) {
+        const s = v.slice(compAt, compAt + n), a = base + compAt;
+        send({ t: 'replace', a, b: a + compSent, s, comp: composing });
+        pending = null;
+        compSent = s.length;
+        if (!composing) compAt = -1;
+        shown = v; lastLocal = now();
+        if (enter) send({ t: 'key', k: 'Enter' });
+        return;
+      }
+      compAt = -1; // 想定外の変わり方 → 普通の差分で送る（変換中扱いは諦める）
+    }
+    let p = 0;
+    const max = Math.min(v.length, shown.length);
+    while (p < max && v[p] === shown[p]) p++;
+    let q = 0;
+    while (q < max - p && v[v.length - 1 - q] === shown[shown.length - 1 - q]) q++;
+    const ins = v.slice(p, v.length - q);
+    const a = base + p, b = base + shown.length - q;
+    if (ins || a !== b) { send({ t: 'replace', a, b, s: ins }); pending = null; } // 送る前に届いていた内容は古いので捨てる（Aura は反映後の内容を送り直してくる）
+    shown = v;
+    lastLocal = now();
+    if (enter) send({ t: 'key', k: 'Enter' });
+  }
+  // 続けて起きた変更は 40ms まとめて1回で送る。iPhone の変換確定などは「置き換え→削除→挿入」のように
+  // 一瞬で何回も変更を起こすので、そのまま送ると Web の投稿欄（ブラウザの X など）が処理しきれず崩れる
+  let editTimer = 0;
+  // 打った瞬間から「自分が触った直後」扱いにする。送るまでの 40ms の間に Aura から古い内容が届くと、
+  // それで欄が上書きされて、確定したばかりの変換が消えてしまうため
+  function scheduleEdit() { lastLocal = now(); clearTimeout(editTimer); editTimer = setTimeout(() => { editTimer = 0; pushEdit(); }, 40); }
+  // 変換の始まった位置（この欄の中での位置）と、その時の長さ（選択中の文字は置き換わる分を引く）
+  let compAt = -1, compL0 = 0, compSent = 0;
+  ta.addEventListener('compositionstart', () => {
+    composing = true;
+    const s0 = ta.selectionStart, s1 = ta.selectionEnd;
+    if (ta.value !== shown) { compAt = -1; return; } // 送っていない変更が残っている時は普通の差分で
+    compAt = s0; compSent = s1 - s0; compL0 = ta.value.length - (s1 - s0);
+  });
+  ta.addEventListener('compositionend', () => { composing = false; scheduleEdit(); });
+  ta.addEventListener('input', () => { lastInputAt = now(); scheduleEdit(); }); // 変換中も送る（Aura 側も同じ文字が見える）
+
+  let selTimer = 0;
+  document.addEventListener('selectionchange', () => {
+    if (document.activeElement !== ta || composing || now() < ignoreSelUntil || !cur || !cur.active) return;
+    clearTimeout(selTimer);
+    selTimer = setTimeout(() => {
+      const a = base + ta.selectionStart, b = base + ta.selectionEnd, k = a + ':' + b;
+      if (k === lastSel) return;
+      lastSel = k; lastLocal = now();
+      send({ t: 'sel', a, b });
+    }, 60);
+  });
+
+  // ---- 左・中・右のマウスボタン ----
+  // 押している間はそのボタンを押したまま。別の指でパッドを動かすとドラッグ、右端の帯なら押したままスクロール
+  // ---- シフト（第2レイヤ） ----
+  // タップ: 第2レイヤへ。第2レイヤのボタンを1回押すと第1レイヤに戻る
+  // 長押し: 第2レイヤに固定。固定中はシフトをタップすると解除
+  const keysEl = document.getElementById('keys'), shiftBtn = document.getElementById('shift');
+  let layer = 0; // 0 = 第1, 1 = 第2（1回だけ）, 2 = 第2（固定）
+  function setLayer(n) {
+    layer = n;
+    keysEl.classList.toggle('layer2', n > 0);
+    keysEl.classList.toggle('locked', n === 2);
+  }
+  let shiftTimer = 0, shiftLongDone = false;
+  shiftBtn.addEventListener('pointerdown', ev => {
+    ev.preventDefault();
+    shiftLongDone = false;
+    clearTimeout(shiftTimer);
+    shiftTimer = setTimeout(() => { shiftLongDone = true; setLayer(2); haptic(25); }, 400);
+  });
+  const shiftEnd = () => clearTimeout(shiftTimer);
+  shiftBtn.addEventListener('pointerup', () => {
+    shiftEnd();
+    if (shiftLongDone) return;              // 長押しで固定した
+    setLayer(layer === 0 ? 1 : 0);           // 第1→第2（1回）、第2（1回・固定とも）→第1
+  });
+  shiftBtn.addEventListener('pointercancel', shiftEnd);
+  shiftBtn.addEventListener('pointerleave', shiftEnd);
+  // ---- カスタムボタン（空き枠に割り当てる。保存先は Aura） ----
+  // 中身: { n: 名前, a: { m: 修飾キー, c: Android のキー番号, k?: 入力欄がある時に IME へ送るキー名 } | { s: 定型文 } | { op: Aura の操作 } }
+  const K = (m, c, k) => ({ m, c, k });
+  const PRESETS = [
+    ['編集', [['コピー', K(1, 31, 'Copy')], ['切り取り', K(1, 52, 'Cut')], ['貼り付け', K(1, 50, 'Paste')], ['全選択', K(1, 29, 'SelectAll')], ['元に戻す', K(1, 54)], ['やり直す', K(3, 54)]]],
+    ['移動とキー', [['←', K(0, 21, 'Left')], ['→', K(0, 22, 'Right')], ['↑', K(0, 19, 'Up')], ['↓', K(0, 20, 'Down')], ['行頭', K(0, 122, 'Home')], ['行末', K(0, 123, 'End')], ['PgUp', K(0, 92)], ['PgDn', K(0, 93)], ['Tab', K(0, 61, 'Tab')], ['Esc', K(0, 111)], ['Del', K(0, 112, 'Delete')]]],
+    ['ブラウザ', [['新しいタブ', K(1, 48)], ['タブを閉じる', K(1, 51)], ['次のタブ', K(1, 61)], ['前のタブ', K(3, 61)], ['再読み込み', K(1, 46)], ['ページ内検索', K(1, 34)]]],
+    ['音と再生', [['音量＋', K(0, 24)], ['音量－', K(0, 25)], ['消音', K(0, 164)], ['再生/停止', K(0, 85)], ['次の曲', K(0, 87)], ['前の曲', K(0, 88)]]],
+    ['Aura', [['戻る', { op: 'back' }], ['アプリ', { op: 'apps' }], ['タスク', { op: 'recents' }], ['中心', { op: 'recenter' }], ['ショートカット一覧', { op: 'shortcuts' }]]],
+  ];
+  // 画面上のキーボード（組み合わせキーを作る用）
+  const alpha = t => [...t].map(c => [c, 29 + c.charCodeAt(0) - 65]);
+  const KB = [[...'1234567890'].map(c => [c, 7 + +c]), alpha('QWERTYUIOP'), alpha('ASDFGHJKL'), [...alpha('ZXCVBNM'), [',', 55], ['.', 56], ['/', 76]],
+    [['Esc', 111], ['Tab', 61], ['Space', 62], ['Enter', 66], ['⌫', 67], ['Del', 112], ['-', 69], ['=', 70]],
+    [['←', 21], ['↓', 20], ['↑', 19], ['→', 22], ['Home', 122], ['End', 123], ['PgUp', 92], ['PgDn', 93]],
+    Array.from({ length: 12 }, (_, i) => ['F' + (i + 1), 131 + i])];
+  const MODS = [['Ctrl', 1], ['Shift', 2], ['Alt', 4], ['Meta', 8]];
+  const SLOTS = 'smartaura.slots';
+  const RPT = new Set([19, 20, 21, 22, 24, 25, 67, 92, 93, 112]); // 押しっぱなしで繰り返すキー
+  const slotEls = {}, studio = document.getElementById('studio');
+  ['l1', 'l2'].forEach(l => keysEl.querySelectorAll('.slot.' + l).forEach((b, i) => { slotEls[l + '-' + i] = b; }));
+  let slots = {}, slotsReady = false, curApp = { pkg: '', name: '' };
+  // アプリごとの上書きは slots['@apps'][パッケージ名] = { name, s: { 枠: ボタン } }。上書きのない枠は共通のボタン
+  const appLayer = pkg => pkg && slots['@apps'] && slots['@apps'][pkg] ? slots['@apps'][pkg].s || {} : {};
+  const eff = id => appLayer(curApp.pkg)[id] || slots[id];
+  const canType = () => !!(cur && cur.active) && !voiceLock && !hwAway;
+  function setSlots(d, mine) {
+    if (!mine && !studio.hidden) return; // 配置している最中は、行き違いで古い内容に戻さない
+    slots = d && typeof d === 'object' ? d : {};
+    localStorage.setItem(SLOTS, JSON.stringify(slots)); // つながる前にも前回のボタンを出しておくため
+    drawSlots();
+  }
+  function drawSlots() {
+    for (const id in slotEls) {
+      const b = slotEls[id], x = eff(id), ok = x && x.a;
+      b.classList.toggle('empty', !ok);
+      b.textContent = ok ? String(x.n || '') : '';
+    }
+    lockSlots();
+  }
+  function lockSlots() { // 定型文は入力欄がある時だけ、キーと操作は Shizuku か入力欄がある時だけ押せる
+    if (!slotsReady) return;
+    for (const id in slotEls) {
+      const a = eff(id) && eff(id).a;
+      slotEls[id].disabled = !!a && !(a.s !== undefined ? canType() : pointerOk || (a.k && canType()));
+    }
+  }
+  function fireSlot(a) {
+    const key = o => { if (composing) { ta.blur(); ta.focus(); } lastLocal = 0; send(o); };
+    if (a.s !== undefined) { if (canType()) key({ t: 'key', k: 'Text', s: a.s }); }
+    else if (a.op) { endTyping(); send({ t: 'ptr', op: a.op }); }
+    else if (a.k && canType()) key({ t: 'key', k: a.k }); // 入力欄がある時は IME から送るほうが速い
+    else send({ t: 'ptr', op: 'combo', m: a.m, c: a.c });
+  }
+  for (const id in slotEls) {
+    const b = slotEls[id]; let t1 = 0, t2 = 0;
+    const stop = () => { clearTimeout(t1); clearInterval(t2); };
+    b.addEventListener('pointerdown', ev => {
+      ev.preventDefault(); stop();
+      const a = eff(id) && eff(id).a;
+      if (!a) { t1 = setTimeout(() => { haptic(25); openStudio(id); }, 600); return; } // 空の枠は長押しで設定
+      haptic(10); fireSlot(a);
+      if (!a.m && RPT.has(a.c)) t1 = setTimeout(() => { t2 = setInterval(() => fireSlot(a), a.k && canType() ? 60 : 150); }, 400);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => b.addEventListener(n, stop));
+  }
+  // ---- 配置する画面 ----
+  // 部品を枠へドラッグ。置いたボタンも、別の枠へドラッグで移動・入れ替え、上へドラッグで消す。
+  // ドラッグしなくても「部品をタップ → 枠をタップ」（逆の順でも）で置ける
+  const q = x => studio.querySelector(x), el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const body = q('.body'), bar = q('.bar'), trash = q('.trash'), cells = {};
+  let sel = '', arm = null, saveTimer = 0, mods = 0, comboKey = null, phrase = '', tab = 0;
+  const describe = a => a.s !== undefined ? `「${a.s}」` : a.op ? 'Aura の操作' : MODS.filter(([, b]) => a.m & b).map(([n]) => n).concat((KB.flat().find(([, c]) => c === a.c) || [''])[0] || []).join('+') || 'キー';
+  function flushSlots() { if (!saveTimer) return; clearTimeout(saveTimer); saveTimer = 0; send({ t: 'slots', d: slots }); }
+  function save(d) { setSlots(d, true); clearTimeout(saveTimer); saveTimer = setTimeout(flushSlots, 400); }
+  let scope = ''; // '' = 全アプリ共通、それ以外はパッケージ名
+  const own = id => scope ? appLayer(scope)[id] : slots[id];
+  function put(id, x) {
+    const d = JSON.parse(JSON.stringify(slots)), v = x ? { n: x.n, a: x.a } : null;
+    if (!scope) { if (v) d[id] = v; else delete d[id]; }
+    else {
+      const apps = d['@apps'] = d['@apps'] || {}, e = apps[scope] = apps[scope] || { name: scope === curApp.pkg ? curApp.name : scope, s: {} };
+      if (v) e.s[id] = v; else delete e.s[id];
+      if (!Object.keys(e.s).length) delete apps[scope];
+    }
+    save(d);
+    if (scope) drawScope();
+  }
+  const scopeSel = q('.scope select'), resetBtn = q('.scope .reset');
+  function drawScope() {
+    const apps = slots['@apps'] || {}, list = Object.keys(apps);
+    if (curApp.pkg && !apps[curApp.pkg]) list.unshift(curApp.pkg);
+    scopeSel.textContent = '';
+    scopeSel.add(new Option('全アプリ共通', ''));
+    list.forEach(pkg => scopeSel.add(new Option(`${(apps[pkg] && apps[pkg].name) || (pkg === curApp.pkg ? curApp.name : '') || pkg} だけ${pkg === curApp.pkg ? '（今のアプリ）' : ''}`, pkg)));
+    scopeSel.value = scope; resetBtn.hidden = !scope || !apps[scope];
+  }
+  scopeSel.onchange = () => { scope = scopeSel.value; sel = ''; arm = null; drawScope(); drawStudio(); drawBar(); };
+  resetBtn.onclick = () => { if (!confirm('このアプリだけのボタンを消して、共通のボタンに戻しますか？')) return; const d = JSON.parse(JSON.stringify(slots)); delete d['@apps'][scope]; save(d); sel = ''; drawScope(); drawStudio(); drawBar(); };
+  // 実物のキーの並びを写して、2枚の盤を作る
+  studio.querySelectorAll('.board').forEach(bd => {
+    const l = bd.dataset.l, other = l === 'l1' ? 'l2' : 'l1'; let i = 0;
+    [...keysEl.children].forEach(k => {
+      if (k.classList.contains(other)) return;
+      let c;
+      if (k.classList.contains('slot')) { const id = l + '-' + i++; c = cells[id] = el('button', 'drop'); c.dataset.id = id; grab(c, () => own(id), id); }
+      else { c = el('div', 'cell'); const svg = k.querySelector('svg'); if (svg) c.append(svg.cloneNode(true)); else c.textContent = k.textContent; }
+      if (k.id === 'kbd') c.style.cssText = 'grid-column:6;grid-row:1 / span 3';
+      bd.append(c);
+    });
+  });
+  function drawStudio() {
+    for (const id in cells) {
+      const x = own(id), c = cells[id], inh = !x && scope ? slots[id] : null; // アプリの上書きがない枠は、共通のボタンを薄く見せる
+      c.classList.toggle('has', !!x); c.classList.toggle('inh', !!inh); c.classList.toggle('sel', id === sel); c.textContent = x ? x.n : inh ? inh.n : '＋';
+    }
+    studio.classList.toggle('armed', !!arm);
+    body.querySelectorAll('.part').forEach(b => b.classList.toggle('on', !!arm && arm.el === b));
+  }
+  function drawBar() {
+    bar.textContent = '';
+    const x = sel && own(sel);
+    if (!x && sel && scope && slots[sel]) { bar.append(el('span', 'wide', `ここは共通の「${slots[sel].n}」。部品を置くと、このアプリだけ上書きします`)); return; }
+    if (!x) { bar.append(el('span', 'wide', arm ? `「${arm.n}」を置く枠をタップしてください` : sel ? '入れたい部品を上から選んでください' : '部品を下の枠へドラッグ。置いたボタンはタップで名前を変えられます')); return; }
+    const name = el('input'), del = el('button', 'del', '消す');
+    name.value = x.n; name.maxLength = 12; name.setAttribute('aria-label', 'ボタンの名前');
+    name.oninput = () => { put(sel, { n: name.value.trim() || '●', a: own(sel).a }); drawStudio(); };
+    del.onclick = () => { put(sel, null); sel = ''; drawStudio(); drawBar(); };
+    bar.append(el('span', '', describe(x.a)), name, del);
+  }
+  function tapPart(x, b) {
+    if (sel && !own(sel)) { put(sel, x); arm = null; } // 空の枠を選んである時だけ、すぐ入れる（置いてあるものを上書きしない）
+    else { sel = ''; arm = arm && arm.el === b ? null : { n: x.n, a: x.a, el: b }; }
+    drawStudio(); drawBar();
+  }
+  function tapCell(id) {
+    if (arm) { put(id, arm); arm = null; sel = id; } else sel = sel === id ? '' : id;
+    drawStudio(); drawBar();
+  }
+  // つかんで動かす。get() が中身を返す。from は、すでに置いてあるボタンを動かす時のその枠
+  // ドラッグ中や部品一覧の外を引っぱったときに、ページがスクロールしたり、引っぱって再読み込みが起きたりしないようにする
+  studio.addEventListener('touchmove', e => {
+    const t = e.target;
+    if (t.closest('.part, .drop') || !t.closest('.parts, .tabs, textarea, input')) e.preventDefault();
+  }, { passive: false });
+  function grab(b, get, from) {
+    b.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+    let st = null, ghost = null, over = null;
+    // 指の位置ではなく、指の上に浮かべた部品の真ん中が重なっている所に落とす
+    const target = e => { const g = ghost.getBoundingClientRect(), t = document.elementFromPoint(g.left + g.width / 2, g.top + g.height / 2); return t && t.closest ? t.closest('.drop') || (from ? t.closest('.trash') : null) : null; };
+    const end = () => { if (ghost) ghost.remove(); if (over) over.classList.remove('over'); ghost = over = st = null; studio.classList.remove('moving'); };
+    b.addEventListener('pointerdown', e => { if (b.disabled) return; if (document.activeElement && document.activeElement !== b) document.activeElement.blur(); st = { x: e.clientX, y: e.clientY, d: get() }; try { b.setPointerCapture(e.pointerId); } catch (er) {} });
+    b.addEventListener('pointermove', e => {
+      if (!st || !st.d) return;
+      if (!ghost) {
+        if (Math.hypot(e.clientX - st.x, e.clientY - st.y) < 8) return;
+        ghost = el('div', '', st.d.n); ghost.id = 'ghost'; document.body.append(ghost); haptic(10);
+        if (from) studio.classList.add('moving');
+      }
+      ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px';
+      const t = target(e);
+      if (t !== over) { if (over) over.classList.remove('over'); over = t; if (over) over.classList.add('over'); }
+    });
+    b.addEventListener('pointerup', e => {
+      if (!st) return;
+      const x = st.d, dragged = !!ghost, t = dragged ? target(e) : null; end();
+      if (!dragged) { from ? tapCell(from) : tapPart(x, b); return; }
+      if (!t) return;
+      if (t === trash) { put(from, null); sel = ''; }
+      else {
+        const to = t.dataset.id; if (to === from) return;
+        const old = own(to); put(to, x); if (from) put(from, old || null); sel = to; // 置いてあったものとは入れ替え
+      }
+      arm = null; haptic(20); drawStudio(); drawBar();
+    });
+    b.addEventListener('pointercancel', end);
+  }
+  function part(get, big) { const x = get(), b = el('button', 'part' + (big ? ' big' : ''), x ? x.n : ''); b.disabled = !x; grab(b, get); return b; }
+  function comboPart() {
+    if (!comboKey) return null;
+    const known = PRESETS.flatMap(([, l]) => l).find(([, a]) => a.c === comboKey[1] && a.m === mods); // コピーなどは IME から送れる形にする
+    return { n: MODS.filter(([, b]) => mods & b).map(([n]) => n).concat(comboKey[0]).join('+').slice(0, 12), a: known ? known[1] : K(mods, comboKey[1]) };
+  }
+  const TABS = [...PRESETS.map(([n, list]) => [n, () => { const c = el('div', 'chips'); list.forEach(([n, a]) => c.append(part(() => ({ n, a })))); body.append(c); }])];
+  TABS.unshift(['キーを組み合わせる', () => {
+    const line = el('div', 'chips'), b = part(comboPart, true), note = el('span', 'note', (comboKey ? 'これを枠へドラッグ' : '下のキーを押すと、ここに部品ができます') + (opts.kbdDev ? '' : '。効かないアプリでは ⚙ の「物理キーボードとして送る」をオンに'));
+    note.style.margin = '0'; if (!comboKey) b.textContent = '例: Ctrl+D'; line.append(b, note);
+    const kb = el('div', 'kb'), row = (list, cls, on, f) => { const d = el('div'); list.forEach(k => { const x = el('button', cls + (on(k) ? ' on' : ''), k[0]); x.onclick = () => { f(k); arm = null; drawTab(); }; d.append(x); }); kb.append(d); };
+    row(MODS, 'mod', k => mods & k[1], k => { mods ^= k[1]; });
+    KB.forEach(l => row(l, '', k => comboKey && comboKey[1] === k[1], k => { comboKey = comboKey && comboKey[1] === k[1] ? null : k; }));
+    body.append(line, kb);
+  }]);
+  TABS.push(['定型文', () => {
+    const t = el('textarea'), line = el('div', 'chips'); t.rows = 2; t.maxLength = 500; t.value = phrase; t.placeholder = '押したときに入れたい文字';
+    const get = () => phrase ? { n: phrase.trim().slice(0, 6) || '空白', a: { s: phrase } } : null, b = part(get, true), show = () => { const x = get(); b.disabled = !x; b.textContent = x ? x.n : '文字を入れると部品ができます'; };
+    t.oninput = () => { phrase = t.value; arm = null; show(); drawStudio(); }; show();
+    line.style.marginTop = '8px'; line.append(b); body.append(t, line);
+  }]);
+  TABS.forEach(([n], i) => { const b = el('button', '', n); b.onclick = () => { tab = i; arm = null; drawTab(); }; q('.tabs').append(b); });
+  function drawTab() {
+    const top = q('.parts').scrollTop;
+    [...q('.tabs').children].forEach((b, i) => b.classList.toggle('on', i === tab));
+    body.textContent = ''; TABS[tab][1](); q('.parts').scrollTop = top;
+    drawStudio(); drawBar();
+  }
+  function openStudio(id) { endTyping(); if (document.activeElement === ta) ta.blur(); sel = id || ''; arm = null; scope = id && curApp.pkg && appLayer(curApp.pkg)[id] ? curApp.pkg : scope; if (scope && scope !== curApp.pkg && !(slots['@apps'] || {})[scope]) scope = ''; studio.hidden = false; drawScope(); drawTab(); }
+  document.getElementById('editBtn').addEventListener('click', () => { cfg.hidden = true; openStudio(); });
+  q('.done').addEventListener('click', () => { if (document.activeElement) document.activeElement.blur(); flushSlots(); studio.hidden = true; });
+  slotsReady = true;
+  try { slots = JSON.parse(localStorage.getItem(SLOTS) || '{}') || {}; } catch (e) {}
+  drawSlots();
+
+  // 第2レイヤのボタンを押したら、1回だけのときは第1レイヤに戻す
+  keysEl.querySelectorAll('button.l2').forEach(b => b.addEventListener('pointerup', () => { if (layer === 1) setTimeout(() => setLayer(0), 0); }));
+
+  document.querySelectorAll('.keys button.mb').forEach(b => {
+    const bit = +b.dataset.b;
+    let held = false;
+    const up = () => { if (!held) return; held = false; b.classList.remove('held'); send({ t: 'ptr', op: 'btn', b: bit, down: false }); };
+    b.addEventListener('pointerdown', ev => {
+      ev.preventDefault();
+      try { b.setPointerCapture(ev.pointerId); } catch (e) {} // 指が少しずれても離すまで押したまま
+      held = true; b.classList.add('held'); endTyping();
+      haptic(10);
+      send({ t: 'ptr', op: 'btn', b: bit, down: true });
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => b.addEventListener(n, up));
+    addEventListener('blur', up);
+  });
+
+  // 押しっぱなしでリピートするキー（⌫ と矢印）
+  const REPEAT = new Set(['Backspace', 'Left', 'Right', 'Up', 'Down']);
+  document.querySelectorAll('.keys button[data-k]').forEach(b => {
+    const k = b.dataset.k;
+    let t1 = 0, t2 = 0;
+    const away = () => k === 'Backspace' && (voiceLock || hwAway);
+    const fire = () => {
+      if (away()) { send({ t: 'ptr', op: 'del' }); return; }
+      if (composing) { ta.blur(); ta.focus(); }
+      lastLocal = 0; // ボタン操作の結果は Aura からの更新ですぐ映す
+      send({ t: 'key', k });
+    };
+    const stop = () => { clearTimeout(t1); clearInterval(t2); t1 = t2 = 0; };
+    b.addEventListener('pointerdown', ev => {
+      ev.preventDefault(); // テキストエリアのフォーカス(=スマホIME)を保つ
+      fire();
+      if (REPEAT.has(k)) { stop(); t1 = setTimeout(() => { t2 = setInterval(fire, away() ? 150 : 60); }, 400); }
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => b.addEventListener(n, stop));
+  });
+
+  updateLocks(); // 最初は入力欄未選択なので 🎤 と入力系キーは押せない
+})();
+</script>
+</body>
+</html>

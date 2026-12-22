@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Smart Aura IME</string>
+    <string name="ime_name">スマホ入力 (Smart Aura)</string>
+    <string name="subtype_ja">日本語（スマホから）</string>
+    <string name="subtype_en">English (from phone)</string>
+    <string name="pointer_name">スマホのタッチパッド (Smart Aura)</string>
+    <string name="pointer_description">キーボードを出していない時もスマホのタッチパッド（Webサーバと仮想マウス）を動かし続けるための常駐サービスです。画面の内容は読み取らず、操作もしません。</string>
+</resources>
