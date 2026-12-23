@@ -166,7 +166,8 @@ object ServerHub : RemoteServer.Listener {
 
     /** スマホのページに「タッチパッドが使えるか」を知らせる */
     fun sendCaps() = broadcast(JSONObject().put("t", "caps")
-        .put("pointer", MouseBridge.available).put("mouseStatus", MouseBridge.status).toString())
+        .put("pointer", MouseBridge.available).put("mouseStatus", MouseBridge.status)
+        .put("shizuku", appContext?.let { MouseBridge.shizukuState(it) } ?: "").toString())
 
     /** 🎤 で音声入力キーボードに切り替えている間 true。この間この IME は外れている（破棄されることもある）ので、ここで覚えておく */
     @Volatile var voiceImeActive = false
@@ -194,6 +195,7 @@ object ServerHub : RemoteServer.Listener {
         if (msg.optString("t") == "restore") { restoreFromVoiceIme(); return }
         if (msg.optString("t") == "slots") { saveSlots(msg.optJSONObject("d")); return }
         if (msg.optString("t") == "ptr") {
+            if (msg.optString("op") == "openShizuku") { appContext?.let { c -> android.os.Handler(android.os.Looper.getMainLooper()).post { MouseBridge.openShizuku(c) } }; return }
             if (MouseBridge.available) MouseBridge.handle(msg) else MouseBridge.tryBind()
         }
         else ime?.onMessage(json)

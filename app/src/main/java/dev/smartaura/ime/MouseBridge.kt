@@ -68,6 +68,34 @@ object MouseBridge {
 
     val available get() = service != null
 
+    const val SHIZUKU_PKG = "moe.shizuku.privileged.api"
+    /** スマホの案内用: ok / none（入っていない）/ stopped（動いていない）/ perm（許可がまだ） */
+    fun shizukuState(ctx: android.content.Context): String = when {
+        service != null -> "ok"
+        runCatching { ctx.packageManager.getPackageInfo(SHIZUKU_PKG, 0) }.isFailure -> "none"
+        !Shizuku.pingBinder() -> "stopped"
+        Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> "perm"
+        else -> "stopped"
+    }
+
+    /** スマホのタッチパッドの案内ボタン: 状態に合わせて、Aura でストア / Shizuku / 許可の画面を開く */
+    fun openShizuku(ctx: android.content.Context) {
+        val state = shizukuState(ctx)
+        Log.i(TAG, "openShizuku: $state")
+        fun go(i: android.content.Intent) = runCatching { ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        when (state) {
+            "none" -> go(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$SHIZUKU_PKG"))) ||
+                go(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=$SHIZUKU_PKG")))
+            "perm" -> {
+                // 一度「拒否」されていると許可の画面は出ないので、Shizuku のアプリ（許可したアプリの一覧がある）を開く
+                if (Shizuku.shouldShowRequestPermissionRationale()) ctx.packageManager.getLaunchIntentForPackage(SHIZUKU_PKG)?.let { go(it) }
+                else Shizuku.requestPermission(PERMISSION_CODE)
+            }
+            "stopped" -> ctx.packageManager.getLaunchIntentForPackage(SHIZUKU_PKG)?.let { go(it) }
+        }
+        start()
+    }
+
     // ---- スマホからの操作 ----
     // 動きはすぐ送らず、溜めて 8ms ごとに少しずつ流す。
     // ・ネットワークで届く間隔がばらついても、カーソルは一定の速さで滑らかに動く

@@ -51,6 +51,7 @@
   /* Shizuku が動いていない等でタッチパッドが使えない時: 見出しの文字だけ赤く大きくする */
   #pad.off #scrollbar { display: none; }
   #pad.off #padhelp { padding: 0 14px; font-size: 14px; line-height: 1.5; text-align: center; }
+  #pad.off .padgo { pointer-events: auto; margin: 10px 0; font-size: 16px; padding: 10px 18px; border-radius: 10px; border: 0; background: #2f81f7; color: #fff; }
   #pad.off #padhelp b { display: block; color: #ff6b5e; font-size: 20px; margin-bottom: 4px; }
   /* 右端の縦の帯: 1本指で上下になぞるとスクロール */
   #scrollbar { position: absolute; top: 8px; bottom: 8px; right: 6px; width: 14%; max-width: 64px; border-radius: 10px;
@@ -537,15 +538,22 @@
     clearTimeout(offTimer);
     if (pointerOk) { pad.classList.remove('off'); padHelp.innerHTML = PAD_HELP; }
     // つなぎ直しの一瞬だけ警告が出ないよう、少し待ってから出す
-    else offTimer = setTimeout(() => showPadOff(m.mouseStatus || ''), pad.classList.contains('off') ? 0 : 1200);
+    else offTimer = setTimeout(() => showPadOff(m.mouseStatus || '', m.shizuku || ''), pad.classList.contains('off') ? 0 : 1200);
   }
   let offTimer = 0;
-  function showPadOff(status) {
-    const perm = status.includes('許可');
+  function showPadOff(status, state) {
+    const perm = state === 'perm' || status.includes('許可');
     const b = document.createElement('b');
-    b.textContent = '⚠ ' + (status || 'タッチパッドが使えません');
-    padHelp.replaceChildren(b, perm ? 'Aura の Shizuku でこのアプリを許可してください' : 'Aura で Shizuku アプリを開いて起動してください',
-      document.createElement('br'), 'それまでタッチパッドと、左・中・右・戻るなどのボタンは使えません');
+    b.textContent = '⚠ ' + (state === 'none' ? 'Shizuku が入っていません' : status || 'タッチパッドが使えません');
+    const how = state === 'none' ? 'Aura に Shizuku を入れて起動してください' : perm ? 'Aura の Shizuku でこのアプリを許可してください' : 'Aura で Shizuku アプリを開いて起動してください';
+    // 押すと Aura 側で、ストア / Shizuku / 許可の画面を開く（パッドは触れても click にならないので touchend で拾う）
+    const go = document.createElement('button'); go.className = 'padgo';
+    go.textContent = state === 'none' ? 'Aura でストアを開く' : perm ? 'Aura で許可の画面を出す' : 'Aura で Shizuku を開く';
+    const fire = e => { e.preventDefault(); e.stopPropagation(); send({ t: 'ptr', op: 'openShizuku' }); go.textContent = 'Aura を見てください'; haptic && haptic(); };
+    go.addEventListener('touchend', fire); go.addEventListener('click', fire);
+    go.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+    go.addEventListener('pointerdown', e => e.stopPropagation());
+    padHelp.replaceChildren(b, how, document.createElement('br'), go, document.createElement('br'), 'それまでタッチパッドと、左・中・右・戻るなどのボタンは使えません');
     pad.classList.add('off');
   }
   // パッドに触れても入力欄のフォーカス（=スマホのキーボード）を外さない
