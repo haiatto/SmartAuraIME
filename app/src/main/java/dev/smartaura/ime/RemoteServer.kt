@@ -102,7 +102,9 @@ class RemoteServer(
                 if (!pairing.isPaired(session.parameters["d"]?.firstOrNull()))
                     return json(Response.Status.FORBIDDEN, JSONObject().put("ok", false))
                 val lan = org.json.JSONArray(); val ts = org.json.JSONArray()
-                Net.endpoints(listeningPort) {}.forEach { if (it.label.startsWith("Tailscale")) ts.put(it.url) else lan.put(it.url) }
+                // https で開いているときは、証明書に入っている https の住所だけを返す
+                val eps = if (secure) certEndpoints(listeningPort) else Net.endpoints(listeningPort) {}
+                eps.forEach { if (it.label.startsWith("Tailscale")) ts.put(it.url) else lan.put(it.url) }
                 json(Response.Status.OK, JSONObject().put("lan", lan).put("ts", ts))
             }
             session.uri == "/handoff" && session.method == Method.POST -> {
@@ -134,13 +136,16 @@ class RemoteServer(
     private fun row(url: String) = "<p><b>$url/</b><br><a class=b href='bluefy://open?url=${java.net.URLEncoder.encode("$url/", "UTF-8")}'>Bluefy で開く</a> " +
         "<button class='b c' data-u='$url/'>コピー</button></p>"
 
+    /** 証明書で開ける https の住所。短い名前は証明書に入っていないので出さない。長い名前は、証明書を作った時の名前と同じ時だけ */
+    private fun certEndpoints(port: Int) = Net.endpoints(port) {}
+        .filter { it.label == "Tailscale" || it.label == "Wi-Fi" || (it.label == "Tailscale名(長)" && it.url == "http://${tls.dnsName}:$port") }
+        .sortedBy { listOf("Tailscale名(長)", "Tailscale", "Wi-Fi").indexOf(it.label) }
+        .map { it.copy(url = it.url.replace("http:", "https:")) }
+
     private fun certPage(): String {
         val port = ServerHub.securePort
-        val urls = if (port == 0) emptyList() else Net.endpoints(port) {}
-            // 短い名前は証明書に入っていないので出さない。長い名前は、証明書を作った時の名前と同じ時だけ
-            .filter { it.label == "Tailscale" || it.label == "Wi-Fi" || (it.label == "Tailscale名(長)" && it.url == "http://${tls.dnsName}:$port") }
-            .sortedBy { listOf("Tailscale名(長)", "Tailscale", "Wi-Fi").indexOf(it.label) }
-            .map { (if (it.label == "Tailscale名(長)") "Tailscale の名前" else if (it.label == "Tailscale") "Tailscale の IP" else "同じ Wi-Fi のとき") to it.url.replace("http:", "https:") }
+        val urls = if (port == 0) emptyList() else certEndpoints(port)
+            .map { (if (it.label == "Tailscale名(長)") "Tailscale の名前" else if (it.label == "Tailscale") "Tailscale の IP" else "同じ Wi-Fi のとき") to it.url }
         val body = if (tls.caDer == null || urls.isEmpty()) "<p>Aura のアプリ画面で「https（試験）」をオンにしてから、読み込み直してください。</p>" else
             "<ol><li><a class=b href=/aura.cer>証明書をダウンロード</a><br>Safari で開いて「許可」" +
             "<li>設定 → 一般 → VPNとデバイス管理 →「Smart Aura IME」→ インストール" +
