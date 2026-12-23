@@ -105,7 +105,12 @@ class RemoteServer(
                 // https で開いているときは、証明書に入っている https の住所だけを返す
                 val eps = if (secure) certEndpoints(listeningPort) else Net.endpoints(listeningPort) {}
                 eps.forEach { if (it.label.startsWith("Tailscale")) ts.put(it.url) else lan.put(it.url) }
-                json(Response.Status.OK, JSONObject().put("lan", lan).put("ts", ts))
+                // 設定の「接続の切り替え」用: http と https の両方の住所（https は証明書に入っているものだけ）
+                val all = org.json.JSONArray()
+                fun add(kind: String, e: Net.Endpoint) = all.put(JSONObject().put("kind", kind).put("label", e.label).put("url", e.url))
+                if (ServerHub.port != 0) Net.endpoints(ServerHub.port) {}.filter { it.label == "Wi-Fi" || it.label == "Tailscale" }.forEach { add("http", it) }
+                if (ServerHub.securePort != 0) certEndpoints(ServerHub.securePort).forEach { add("https", it) }
+                json(Response.Status.OK, JSONObject().put("lan", lan).put("ts", ts).put("all", all))
             }
             session.uri == "/handoff" && session.method == Method.POST -> {
                 val h = pairing.issueHandoff(session.parameters["d"]?.firstOrNull())
