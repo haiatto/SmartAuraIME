@@ -235,25 +235,26 @@
     routeText.textContent = text; routeGo.textContent = label; routeGo.onclick = fn; route.hidden = false;
   }
   // 指定の住所に WebSocket で仮につないで、ping の往復時間（中央値, ms）を測る。届かなければ null
-  function probe(host, n = 5) {
+  function probe(host, n = 3) {
     return new Promise(resolve => {
       let w; const rtts = []; let t0 = 0, done = false;
       const fin = v => { if (done) return; done = true; try { w.close(); } catch (e) {} resolve(v); };
-      setTimeout(() => fin(rtts.length ? rtts.sort((a, b) => a - b)[rtts.length >> 1] : null), 4000);
+      setTimeout(() => fin(rtts.length ? rtts.sort((a, b) => a - b)[rtts.length >> 1] : null), 2500);
       try { w = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${host}/ws?d=${encodeURIComponent(token)}`); } catch (e) { return fin(null); }
       const ping = () => { t0 = performance.now(); w.send('{"t":"ping"}'); };
       w.onopen = ping;
       w.onmessage = ev => {
         if (ev.data !== '{"t":"pong"}') return;
         rtts.push(performance.now() - t0);
-        if (rtts.length >= n) fin(rtts.sort((a, b) => a - b)[rtts.length >> 1]); else setTimeout(ping, 150);
+        if (rtts.length >= n) fin(rtts.sort((a, b) => a - b)[rtts.length >> 1]); else setTimeout(ping, 80);
       };
       w.onerror = () => fin(null);
     });
   }
   let probing = false, lastProbe = -1e9;
-  async function checkRoutes() {
-    if (opts.ble || probing || !token || performance.now() - lastProbe < 60000) return;
+  // ふだんは1分おき。つないだ直後・画面に戻ったとき・遅れが大きいときは force で早めに（20秒あける）
+  async function checkRoutes(force) {
+    if (opts.ble || probing || !token || performance.now() - lastProbe < (force ? 20000 : 60000)) return;
     probing = true; lastProbe = performance.now();
     try {
       const r = await fetch(`/routes?d=${encodeURIComponent(token)}`); if (!r.ok) return;
@@ -261,9 +262,10 @@
       localStorage.setItem(ROUTES, JSON.stringify(j)); // LAN から離れたときに Tailscale の住所を案内するため
       const lanHosts = j.lan.map(u => new URL(u).host);
       if (lanHosts.includes(location.host)) { route.hidden = true; return; } // すでに LAN で開いている
-      const cur = await probe(location.host);
-      for (const h of lanHosts) {
-        const t = await probe(h);
+      // 今の道と近くの道を同時に測る（1秒ほどで分かる）
+      const [cur, ...lanT] = await Promise.all([probe(location.host), ...lanHosts.map(h => probe(h))]);
+      for (const [i, h] of lanHosts.entries()) {
+        const t = lanT[i];
         // LAN に届いて、しかもはっきり速いときだけ案内する
         if (t != null && cur != null && t < cur * 0.7 && cur - t > 15) {
           routeOffer = h;
@@ -292,7 +294,7 @@
   function onConnected() {
     downSince = 0;
     if (route.hidden === false && routeGo.textContent === 'Tailscale で開く') route.hidden = true;
-    setTimeout(checkRoutes, 1500);
+    lastProbe = -1e9; setTimeout(() => checkRoutes(true), 300);
   }
 
   // ---- ペアリング（4桁番号 → 端末用の合言葉をもらって保存） ----
@@ -487,13 +489,14 @@
     if (ws.readyState === 1) {
       ping();
       if (performance.now() - lastRx > 8000) { st.textContent = '再接続中…'; st.className = 'ng'; onDisconnected(); connect(); }
-      else checkRoutes(); // 1分おきに、速い住所が使えないか見る
+      else { const w = meters.wifi.stat(); checkRoutes(!!w && w.mid > 40); } // 速い住所が使えないか見る（遅いときは早めに）
     } else if (ws.readyState === 3) { onDisconnected(); connect(); }
   }, 3000);
   document.addEventListener('visibilitychange', () => {
     if (opts.ble && ws && ws.readyState === 0) return; // ペアリングの確認中に邪魔しない
     if (opts.ble && ws && ws.readyState === 1 && document.visibilityState === 'visible') { lastRx = performance.now(); ping(); return; } // 生きているか確かめてから
     if (document.visibilityState === 'visible' && token && (!ws || ws.readyState !== 1 || performance.now() - lastRx > 4000)) connect();
+    else if (document.visibilityState === 'visible') setTimeout(() => checkRoutes(true), 800); // 場所が変わったかもしれない
   });
 
   // ---- タッチパッド（入力欄と同じ画面。触ってもスマホのキーボードは閉じない） ----
