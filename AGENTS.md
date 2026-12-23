@@ -31,7 +31,7 @@ XREAL Aura（Android XR）用のシステム IME。IME の中で Web サーバ�
 - `isHardwareTyping` は仮想デバイス（adb / Shizuku の `input`）のキーを無視する。キーの送り方を変えるときは、物理キーボード扱いで別の IME に切り替わらないか確認する。
 - 組み合わせキーは、設定「物理キーボードとして送る」がオンのときだけ仮想キーボード（uhid）から送る。一時的に作る方式は、ちらつくので採用しない。
 - Bluefy などアプリ内ブラウザでは、キーボードが出ると画面が縮む。`html.inapp` で高さを固定して Safari と同じ見え方にしている。
-- Bluetooth は「おまけ」扱い。接続間隔を 15ms にする試みは iPhone / Android の制限で不可（README に記録あり）。
+- Bluetooth は「おまけ」扱い。接続間隔を 15ms にする試みは iPhone / Android の制限で不可（docs/DETAILS.md に記録あり）。
 
 ## 変更の確かめ方
 
@@ -43,4 +43,4 @@ XREAL Aura（Android XR）用のシステム IME。IME の中で Web サーバ�
 
 - コメント・UI の文言は日本語。利用者向けの文言は短く、専門用語を避ける。
 - ファイルは UTF-8、改行は LF。
-- README の画像は `docs/images/`。構成図は README の Mermaid を更新する。
+- README は使う人向けに短く保つ。仕組みの細かい話は `docs/DETAILS.md` に書く。README の画像は `docs/images/`。構成図は README の Mermaid を更新する。
