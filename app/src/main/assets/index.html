@@ -64,6 +64,8 @@
   #lat { padding: 10px 0; font-size: 14px; border-top: 1px solid #30363d; border-bottom: 1px solid #30363d; }
   #lat small { display: block; color: #8b949e; font-size: 12px; margin-top: 2px; }
   #lat p { margin: 8px 0 0; white-space: pre-line; line-height: 1.6; font-size: 13px; }
+  #offl { padding: 10px 0; font-size: 14px; border-bottom: 1px solid #30363d; }
+  #offl p { margin: 6px 0 0; white-space: pre-line; line-height: 1.6; font-size: 13px; color: #8b949e; }
   #certLink { font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; color: inherit; text-decoration: none; }
   #certLink small { display: block; color: #9aa0a6; }
   #certLink b { flex: none; color: #58a6ff; }
@@ -172,6 +174,7 @@
     <label><span>Bluetooth でつなぐ<small id="bleNote">Aura のアプリ画面でもオンにしてください</small></span><input type="checkbox" id="optBle"></label>
     <label><span>計測モード<small>Bluetooth と Wi-Fi の遅れを並べる。電池を少し多く使います</small></span><input type="checkbox" id="optMeter"></label>
     <div id="lat"><span>遅れ（直近1分）</span><p></p></div>
+    <div id="offl"><span>この端末に保存（試験中）</span><p></p></div>
     <a id="certLink" href="/cert"><span>https の準備<small>最初に1回だけ。Safari で開いてください</small></span><b>開く ›</b></a>
   </details>
   <div class="foot"><button class="close">閉じる</button></div>
@@ -1326,6 +1329,22 @@
   });
 
   updateLocks(); // 最初は入力欄未選択なので 🎤 と入力系キーは押せない
+
+  // ---- ページの保存（Wi-Fi が無くても開き直せるように。試験中） ----
+  (async () => {
+    const out = document.querySelector('#offl p');
+    const fromSave = !!document.querySelector('meta[name="from-save"]');
+    if (BLE_ONLY) { out.parentNode.hidden = true; return; }
+    if (!window.isSecureContext) { out.textContent = 'https で開いたときだけ保存できます'; return; }
+    if (!('serviceWorker' in navigator)) { out.textContent = 'このブラウザは保存に対応していません'; return; }
+    try {
+      await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      await navigator.serviceWorker.ready;
+      const hit = await caches.match('/');
+      out.textContent = (hit ? '保存済み。Aura に届かなくても、この住所で開き直せます' : '保存の準備中です。少し待って開き直してください') +
+        (fromSave ? '\nいまは保存した版を表示しています' : '');
+    } catch (e) { out.textContent = '保存できませんでした（' + (e.message || e.name || e) + '）'; }
+  })();
 })();
 </script>
 </body>

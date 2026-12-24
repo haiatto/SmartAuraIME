@@ -80,6 +80,12 @@ class RemoteServer(
                     addHeader("Cache-Control", "no-store")
                 }
             }
+            session.uri == "/sw.js" -> {
+                val js = assets.open("sw.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                newFixedLengthResponse(Response.Status.OK, "application/javascript; charset=utf-8", js).apply {
+                    addHeader("Cache-Control", "no-cache")
+                }
+            }
             session.uri == "/pair" && session.method == Method.POST -> {
                 val body = HashMap<String, String>()
                 session.parseBody(body)
