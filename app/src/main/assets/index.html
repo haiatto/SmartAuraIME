@@ -281,10 +281,10 @@
         const t = lanT[i];
         // LAN に届いて、しかもはっきり速いときだけ案内する
         if (t != null && cur != null && t < cur * 0.7 && cur - t > 15) {
-          // 自動: 打っている途中なら邪魔しない（20秒後にまた測る）
-          if (document.activeElement === ta && ta.value) { lastProbe = performance.now() - 40000; return; }
-          showRoute(`速い道（直接の IP）に移ります（${Math.round(t)}ms ／ 今 ${Math.round(cur)}ms）`, '', null);
-          location.href = await jumpTo(`${location.protocol}//${h}`);
+          // 自動は「一番速い道を選んで案内する」だけ。移るのは押したときだけ（勝手に開き直さない）
+          routeOffer = h;
+          showRoute(`速い道（直接の IP）が使えます（${Math.round(t)}ms ／ 今 ${Math.round(cur)}ms）`, '切り替える',
+            async () => { location.href = await jumpTo(`${location.protocol}//${h}`); });
           return;
         }
       }
@@ -300,8 +300,7 @@
     let j = null; try { j = JSON.parse(localStorage.getItem(ROUTES) || 'null'); } catch (e) {}
     const ts = j && j.ts && j.ts[0];
     if (!ts || new URL(ts).host === location.host || !j.lan.some(u => new URL(u).host === location.host)) return;
-    if (opts.connAuto) { jumpTo(ts).then(u => { location.href = u; }); return; }
-    showRoute('Aura に届きません。Tailscale の住所なら届くかもしれません', 'Tailscale で開く', () => { location.href = ts + '/'; });
+    showRoute('Aura に届きません。Tailscale の住所なら届くかもしれません', 'Tailscale で開く', async () => { location.href = opts.connAuto ? await jumpTo(ts) : ts + '/'; });
   }
   function onConnected() {
     downSince = 0;
@@ -1276,7 +1275,7 @@
 
     // 1. 自動
     const auto = opts.connAuto && !opts.ble, m = meters.wifi.stat();
-    const ar = connRow('自動（おすすめ）', auto ? `${hereText()}　${location.hostname}${m ? `　遅れ 約${m.mid}ms` : ''}` : '届く住所の中から、一番速いものを選びます', '自動にする', () => {
+    const ar = connRow('自動（おすすめ）', auto ? `${hereText()}　${location.hostname}${m ? `　遅れ 約${m.mid}ms` : ''}` : '届く住所の中から一番速いものを選んで、［切り替える］で案内します', '自動にする', () => {
       setAuto(true); lastProbe = -1e9;
       if (opts.ble) { cfg.hidden = true; setBle(false); } else { checkRoutes(true); drawConn(); }
     }, auto);
