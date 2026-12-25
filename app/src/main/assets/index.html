@@ -106,7 +106,7 @@
   #connList .seg button { flex: 1; padding: 9px 4px; border-radius: 8px; border: 1px solid #30363d; background: #161b22; color: inherit; font-size: 14px; }
   #connList .seg button.on { background: #1f6feb; border-color: #1f6feb; color: #fff; }
   #connList .seg small { display: block; font-size: 11px; opacity: .75; margin-top: 2px; }
-  #connList .item small i { font-style: normal; opacity: .7; }
+  #connList .item small .addr { display: block; color: #c9d1d9; font-size: 13px; word-break: break-all; }
   /* カスタムボタンを配置する画面: 上=部品、下=実物と同じ並びの2枚 */
   #studio { overscroll-behavior: none; touch-action: none; position: fixed; inset: 0; z-index: 30; background: #0d1117; color: #e6edf3; display: flex; flex-direction: column; padding: 8px 10px 12px; gap: 8px; }
   #studio[hidden] { display: none; }
@@ -1228,10 +1228,12 @@
   // ---- 接続の切り替え（⚙ の中。http / https / 近くの道 / Tailscale / Bluetooth） ----
   const conn = document.getElementById('conn'), connList = document.getElementById('connList'), connNow = document.getElementById('connNow');
   // 道（近く / Tailscale / Bluetooth）と、http / https を分けて見せる
-  const ROUTE = { near: '近く（同じ Wi-Fi・テザリング）', ts: 'Tailscale' };
-  const routeOf = e => e.label === 'Wi-Fi' ? 'near' : e.label.startsWith('Tailscale') ? 'ts' : null;
-  const isNear = h => /^\d+\.\d+\.\d+\.\d+$/.test(h) && !h.startsWith('100.');
-  function nowText() { return opts.ble ? 'Bluetooth' : `${isNear(location.hostname) ? '近く' : 'Tailscale'}・${location.protocol === 'https:' ? 'https' : 'http'}`; }
+  const ROUTE = { near: '近く（同じ Wi-Fi・テザリング）', ts: 'Tailscale（IP）', tsname: 'Tailscale（名前）' };
+  const routeOf = e => e.label === 'Wi-Fi' ? 'near' : e.label === 'Tailscale' ? 'ts' : e.label === 'Tailscale名(長)' ? 'tsname' : null;
+  const isIp = h => /^\d+\.\d+\.\d+\.\d+$/.test(h);
+  const isNear = h => isIp(h) && !h.startsWith('100.');
+  const routeHere = () => isNear(location.hostname) ? 'near' : isIp(location.hostname) ? 'ts' : 'tsname';
+  function nowText() { return opts.ble ? 'Bluetooth' : `${{ near: '近く', ts: 'Tailscale IP', tsname: 'Tailscale 名前' }[routeHere()]}・${location.protocol === 'https:' ? 'https' : 'http'}`; }
   async function jumpTo(url, extra = '') {
     const r = await fetch(`/handoff?d=${encodeURIComponent(token)}`, { method: 'POST' }).catch(() => null);
     const j = r && r.ok ? await r.json() : null;
@@ -1259,21 +1261,20 @@
     }
     connList.textContent = '';
     const proto = location.protocol === 'https:' ? 'https' : 'http';
-    const curRoute = isNear(location.hostname) ? 'near' : 'ts';
-    // 道ごと・方式ごとに住所を1つ選ぶ（Tailscale は IP を優先）
-    const pick = (route, kind) => { const l = (all || []).filter(e => e.kind === kind && routeOf(e) === route); return l.find(e => e.label !== 'Tailscale名(長)') || l[0]; };
+    const curRoute = routeHere();
+    const pick = (route, kind) => (all || []).find(e => e.kind === kind && routeOf(e) === route);
     const go = async e => { if (new URL(e.url).origin === location.origin) { cfg.hidden = true; setBle(false); return; } location.href = await jumpTo(e.url); };
 
     // 1. 道
     cap('つなぐ道');
     if (!all && !BLE_ONLY) connRow('住所が分かりません', 'Wi-Fi でつながってから開き直してください', '', null, false);
-    for (const route of all ? ['near', 'ts'] : []) {
+    for (const route of all ? ['near', 'ts', 'tsname'] : []) {
       const e = pick(route, proto) || pick(route, proto === 'https' ? 'http' : 'https');
-      if (!e) { connRow(ROUTE[route], route === 'near' ? 'Aura が Wi-Fi につながっていません' : 'Tailscale が動いていません', '', null, false); continue; }
+      if (!e) { if (route !== 'tsname') connRow(ROUTE[route], route === 'near' ? 'Aura が Wi-Fi につながっていません' : 'Tailscale が動いていません', '', null, false); continue; }
       const u = new URL(e.url), here = !opts.ble && route === curRoute;
       const row = connRow(ROUTE[route], '', '切り替え', () => go(e), here);
       const small = row.querySelector('small'), ip = u.hostname;
-      const put = t => { small.innerHTML = ''; small.append(t ? t + '　' : ''); const i = document.createElement('i'); i.textContent = ip; small.appendChild(i); };
+      const put = t => { small.innerHTML = ''; const a = document.createElement('span'); a.className = 'addr'; a.textContent = ip; small.appendChild(a); if (t) small.append(t); };
       if (here) { const m = meters.wifi.stat(); put(m ? `遅れ 約${m.mid}ms` : ''); continue; }
       put('確かめています…');
       (async () => {
