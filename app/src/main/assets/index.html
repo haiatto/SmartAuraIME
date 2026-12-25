@@ -991,6 +991,9 @@
     if (selTimer) return;
     selTimer = setTimeout(() => {
       selTimer = 0;
+      // 文字の変更をまだ送っていない間は送らない（カーソルが文字の変更より先に届くと、Aura 側で消した文字が残る）。
+      // 変更を送れば Aura のカーソルもその位置に来る
+      if (editTimer || ta.value !== shown || composing) return;
       const a = base + ta.selectionStart, b = base + ta.selectionEnd, k = a + ':' + b;
       if (k === lastSel) return;
       lastSel = k; lastLocal = now();
