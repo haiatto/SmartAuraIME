@@ -173,6 +173,9 @@ class AuraInputService : InputMethodService(), RemoteServer.Listener {
     private var selEnd = -1
 
     private val pushField = Runnable { pushFieldNow() }
+    // 調査用: 欄の内容を送ってからスマホに映るまでの時間を測る
+    private var fieldSeq = 0
+    private val fieldSentAt = java.util.concurrent.ConcurrentHashMap<Int, Long>()
 
 
     private fun scheduleFieldPush() {
@@ -186,6 +189,7 @@ class AuraInputService : InputMethodService(), RemoteServer.Listener {
         val ic = currentInputConnection
         val ei = currentInputEditorInfo
         val o = JSONObject().put("t", "field")
+        if (DEBUG_SHAPE) { val q = ++fieldSeq; fieldSentAt[q] = android.os.SystemClock.uptimeMillis(); fieldSentAt.remove(q - 50); o.put("seq", q) }
         if (ic == null || ei == null || ei.inputType == android.text.InputType.TYPE_NULL) {
             if (DEBUG_SYNC || DEBUG_FOCUS) Log.d(TAG, "field inactive ic=${ic != null} ei=${ei?.packageName} type=0x${Integer.toHexString(ei?.inputType ?: 0)}")
             srv.broadcast(o.put("active", false).toString()); return
@@ -205,6 +209,7 @@ class AuraInputService : InputMethodService(), RemoteServer.Listener {
             after = ic.getTextAfterCursor(FIELD_CHARS, 0)?.toString() ?: ""
             start = selStart
         }
+        if (DEBUG_SHAPE) Log.d(TAG, "field start=$start sel=$selStart..$selEnd b=${before.length} s=${sel.length} a=${after.length}")
         if (DEBUG_SYNC) Log.d(TAG, "field pkg=${ei.packageName} start=$start selStart=$selStart st=${st?.offset} b=${before.length} s=${sel.length} a=${after.length}")
         o.put("active", true).put("password", isPassword(ei)).put("revealed", revealPassword)
         if (isPassword(ei) && !revealPassword) {
@@ -322,6 +327,8 @@ class AuraInputService : InputMethodService(), RemoteServer.Listener {
                 val a = msg.optInt("a", -1); val b = msg.optInt("b", a)
                 if (a < 0) return
                 if (DEBUG_SYNC) Log.d(TAG, "replace a=$a b=$b s=${msg.optString("s")} selStart=$selStart")
+                // 調査用: 打った文字は出さず、位置と長さだけ
+                if (DEBUG_SHAPE) Log.d(TAG, "rep a=$a b=$b len=${msg.optString("s").length} comp=${msg.optBoolean("comp")} c=${msg.optInt("c", -1)} sel=$selStart..$selEnd compA=$compA compB=$compB")
                 val text = msg.optString("s")
                 val comp = msg.optBoolean("comp")
                 ic.beginBatchEdit()
@@ -358,9 +365,14 @@ class AuraInputService : InputMethodService(), RemoteServer.Listener {
             "sel" -> {
                 // スマホで表示中の文字をタップ → その位置へカーソル（a..b なら範囲選択）
                 val a = msg.optInt("a", -1); val b = msg.optInt("b", a)
+                if (DEBUG_SHAPE) Log.d(TAG, "sel a=$a b=$b cur=$selStart..$selEnd")
                 if (a >= 0) { ic.finishComposingText(); ic.setSelection(a, b) }
             }
             "ping" -> Unit
+            "fack" -> {
+                val q = msg.optInt("seq"); val at = fieldSentAt[q]
+                if (at != null) Log.d(TAG, "fack seq=$q total=${android.os.SystemClock.uptimeMillis() - at}ms phoneWait=${msg.optInt("wait")}ms")
+            }
             // スマホの目のマーク: パスワード欄の中身を見せる／伏せる（欄が変わると伏せる状態に戻る）
             "reveal" -> { revealPassword = msg.optBoolean("on"); scheduleFieldPush() }
         }
@@ -480,6 +492,7 @@ class AuraInputService : InputMethodService(), RemoteServer.Listener {
     companion object {
         /** 入力欄に入った・外れたの記録（打った文字は出ない）。フォーカスが外れる件の調査用 */
         private const val DEBUG_FOCUS = true
+        private const val DEBUG_SHAPE = false // 調査用: 同期の位置と長さだけのログ（文字は出さない）
         private const val DEBUG_SYNC = false // true にすると同期のログ（打った文字も出る）
         private const val FIELD_CHARS = 2000
         private const val TAG = "AuraIME"

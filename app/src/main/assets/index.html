@@ -470,7 +470,7 @@
     } else ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?d=${encodeURIComponent(token)}`);
     lastRx = performance.now();
     const m0 = live = opts.ble ? meters.ble : meters.wifi; m0.reset();
-    ws.onmessage = ev => { lastRx = performance.now(); if (ev.data === PONG) { m0.got(); return; } try { const m = JSON.parse(ev.data); if (m.t === 'field') showField(m); if (m.t === 'caps') setCaps(m); if (m.t === 'slots') setSlots(m.d); if (m.t === 'voice') setVoice(m); if (m.t === 'away') setAway(m); } catch (e) {} };
+    ws.onmessage = ev => { lastRx = performance.now(); if (ev.data === PONG) { m0.got(); return; } try { const m = JSON.parse(ev.data); if (m.t === 'field') { m._rx = performance.now(); showField(m); } if (m.t === 'caps') setCaps(m); if (m.t === 'slots') setSlots(m.d); if (m.t === 'voice') setVoice(m); if (m.t === 'away') setAway(m); } catch (e) {} };
     ws.onopen = () => { opened = true; bleBar.hidden = true; st.textContent = '接続中'; st.className = 'ok'; queue.splice(0).forEach(m => ws.send(m)); onConnected(); };
     ws.onclose = async () => {
       st.textContent = '再接続中…'; st.className = 'ng'; onDisconnected();
@@ -483,8 +483,17 @@
       setTimeout(() => { if (ws && ws.readyState === 3) connect(); }, 1000);
     };
   }
+  // iPhone の https の WebSocket は、Aura から届いた更新を、こちらから何か送るまで渡してくれないことがある
+  // （最大で次の生存確認の3秒後）。操作の直後は返事が来るはずなので、しばらく小さな合図を送って受け取りを促す
+  let nudgeTimers = [];
+  function nudge() {
+    try { if (location.protocol !== 'https:' || opts.ble) return; } catch (e) { return; }
+    nudgeTimers.forEach(clearTimeout);
+    nudgeTimers = [120, 300, 600, 1000, 1600, 2400].map(t => setTimeout(() => { if (ws && ws.readyState === 1) ws.send('{"t":"n"}'); }, t));
+  }
   function send(o) {
     const m = JSON.stringify(o);
+    if (o.t !== 'ping' && !(o.t === 'ptr' && (o.op === 'move' || o.op === 'scroll'))) nudge();
     if (ws && ws.readyState === 1) ws.send(m, o);
     else if (o.t !== 'ptr' && o.t !== 'ping') queue.push(m); // ポインタの動きは溜めない（つながった瞬間に飛ぶので）
   }
@@ -884,6 +893,7 @@
     if (composing || editTimer || now() - lastLocal < 500) { pending = m; return; }
     pending = null;
     cur = m;
+    if (m.seq) send({ t: 'fack', seq: m.seq, wait: Math.round(performance.now() - (m._rx || performance.now())) }); // 調査用: 届いてから映すまで
     compAt = -1;
     onFieldActive(m.active);
     if (!m.active) {

@@ -54,7 +54,8 @@ class RemoteServer(
 
     /** https の接続が成立したか、相手が断ったならその理由（証明書を信頼していない等）を記録する。中身は記録しない */
     override fun createClientHandler(socket: java.net.Socket, input: java.io.InputStream): ClientHandler =
-        super.createClientHandler(socket, if (!secure) input else object : java.io.FilterInputStream(input) {
+        // 小さな更新をためずにすぐ送る（TCP のまとめ送りで、Aura からの更新が数秒遅れることがあった）
+        super.createClientHandler(socket.also { runCatching { it.tcpNoDelay = true } }, if (!secure) input else object : java.io.FilterInputStream(input) {
             private var first = true
             override fun read(b: ByteArray, off: Int, len: Int): Int = try {
                 super.read(b, off, len).also { if (first) { first = false; Log.i(TAG, "https connection " + if (it < 0) "closed without data" else "ok") } }
