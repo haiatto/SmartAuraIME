@@ -483,17 +483,8 @@
       setTimeout(() => { if (ws && ws.readyState === 3) connect(); }, 1000);
     };
   }
-  // iPhone の https の WebSocket は、Aura から届いた更新を、こちらから何か送るまで渡してくれないことがある
-  // （最大で次の生存確認の3秒後）。操作の直後は返事が来るはずなので、しばらく小さな合図を送って受け取りを促す
-  let nudgeTimers = [];
-  function nudge() {
-    try { if (location.protocol !== 'https:' || opts.ble) return; } catch (e) { return; }
-    nudgeTimers.forEach(clearTimeout);
-    nudgeTimers = [120, 300, 600, 1000, 1600, 2400].map(t => setTimeout(() => { if (ws && ws.readyState === 1) ws.send('{"t":"n"}'); }, t));
-  }
   function send(o) {
     const m = JSON.stringify(o);
-    if (o.t !== 'ping' && !(o.t === 'ptr' && (o.op === 'move' || o.op === 'scroll'))) nudge();
     if (ws && ws.readyState === 1) ws.send(m, o);
     else if (o.t !== 'ptr' && o.t !== 'ping') queue.push(m); // ポインタの動きは溜めない（つながった瞬間に飛ぶので）
   }

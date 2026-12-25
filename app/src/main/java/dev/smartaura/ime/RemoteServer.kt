@@ -177,6 +177,16 @@ class RemoteServer(
     }
 
     private inner class Client(handshake: IHTTPSession) : WebSocket(handshake) {
+        // NanoWSD は1つのフレームを1バイトずつ書く。https ではその1回ずつが別々の暗号の塊になって
+        // 細切れに届き、iPhone が受け取りを後回しにしたり、まとめ送り待ちで秒単位で遅れたりする。
+        // フレームを丸ごと組み立ててから1回で書く
+        private val outField = WebSocket::class.java.getDeclaredField("out").apply { isAccessible = true }
+        @Synchronized override fun sendFrame(frame: WebSocketFrame) {
+            val out = outField.get(this) as? java.io.OutputStream ?: return super.sendFrame(frame)
+            val buf = java.io.ByteArrayOutputStream(frame.binaryPayload.size + 16)
+            frame.write(buf)
+            out.write(buf.toByteArray()); out.flush()
+        }
         override fun onOpen() {
             clients.add(this)
             listener.onClientsChanged(clients.size)
