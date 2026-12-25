@@ -986,14 +986,16 @@
   document.addEventListener('selectionchange', () => {
     if (document.activeElement !== ta || now() < ignoreSelUntil || !cur || !cur.active) return;
     // 変換中のカーソル移動は、変換中の文字と一緒に送り直す（カーソルだけを送ると Aura 側で確定してしまう）
-    if (composing) { if (compAt >= 0 && ta.value === shown) scheduleEdit(); return; }
-    clearTimeout(selTimer);
+    if (composing) { if (compAt >= 0 && ta.value === shown && !editTimer) scheduleEdit(); return; }
+    // 動かしている間も Aura がついてくるよう、待ち直さずに 30ms ごとに送る（前は止まるまで送らなかった）
+    if (selTimer) return;
     selTimer = setTimeout(() => {
+      selTimer = 0;
       const a = base + ta.selectionStart, b = base + ta.selectionEnd, k = a + ':' + b;
       if (k === lastSel) return;
       lastSel = k; lastLocal = now();
       send({ t: 'sel', a, b });
-    }, 60);
+    }, 30);
   });
 
   // ---- 左・中・右のマウスボタン ----
