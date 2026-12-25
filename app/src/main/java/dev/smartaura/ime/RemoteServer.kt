@@ -43,13 +43,17 @@ class RemoteServer(
     }
 
     private val clients = CopyOnWriteArraySet<Client>()
-    private val sender = Executors.newSingleThreadExecutor()
 
-    /** 全スマホへ送る。ネットワーク処理なので専用スレッドで。 */
-    fun broadcast(json: String) {
-        sender.execute {
-            for (c in clients) try { c.send(json) } catch (e: IOException) { clients.remove(c) }
-        }
+    /** 全スマホへ送る。送りはつなぎ先ごとの専用スレッドで（1台が詰まっても、ほかの台は待たない） */
+    fun broadcast(json: String) { for (c in clients) c.post(json) }
+
+    // 生存確認が届かなくなった接続（画面を消した iPhone の裏のタブ、Wi-Fi の切り替えで切れたのに気づけない接続など）を片付ける。
+    // スマホは3秒ごとに ping を送るので、15秒何も来なければ死んだとみなす
+    private val reaper = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "ws-reaper").apply { isDaemon = true } }.apply {
+        scheduleWithFixedDelay({
+            val now = android.os.SystemClock.uptimeMillis()
+            clients.filter { now - it.lastRx > 15_000 }.forEach { it.drop("idle") }
+        }, 5, 5, java.util.concurrent.TimeUnit.SECONDS)
     }
 
     /** https の接続が成立したか、相手が断ったならその理由（証明書を信頼していない等）を記録する。中身は記録しない */
@@ -181,6 +185,19 @@ class RemoteServer(
         // 細切れに届き、iPhone が受け取りを後回しにしたり、まとめ送り待ちで秒単位で遅れたりする。
         // フレームを丸ごと組み立ててから1回で書く
         private val outField = WebSocket::class.java.getDeclaredField("out").apply { isAccessible = true }
+        @Volatile var lastRx = android.os.SystemClock.uptimeMillis()
+        private val out = Executors.newSingleThreadExecutor { r -> Thread(r, "ws-send").apply { isDaemon = true } }
+        fun post(json: String) {
+            runCatching { out.execute { try { send(json) } catch (e: IOException) { drop("send failed") } } }
+        }
+        /** 一覧から外して閉じる（閉じる処理も送りなので、このつなぎ先のスレッドで） */
+        fun drop(why: String) {
+            if (!clients.remove(this)) return
+            Log.i(TAG, "ws dropped: $why")
+            listener.onClientsChanged(clients.size)
+            runCatching { out.execute { runCatching { close(WebSocketFrame.CloseCode.GoingAway, why, false) } } }
+            out.shutdown()
+        }
         @Synchronized override fun sendFrame(frame: WebSocketFrame) {
             val out = outField.get(this) as? java.io.OutputStream ?: return super.sendFrame(frame)
             val buf = java.io.ByteArrayOutputStream(frame.binaryPayload.size + 16)
@@ -193,15 +210,16 @@ class RemoteServer(
         }
 
         override fun onClose(code: WebSocketFrame.CloseCode?, reason: String?, initiatedByRemote: Boolean) {
-            clients.remove(this)
-            listener.onClientsChanged(clients.size)
+            if (clients.remove(this)) listener.onClientsChanged(clients.size)
+            out.shutdown()
         }
 
         override fun onMessage(frame: WebSocketFrame) {
+            lastRx = android.os.SystemClock.uptimeMillis()
             val text = frame.textPayload
             if (text == PING) {
                 // 生存確認。スマホ側はこれが返ってこないと、つなぎ直す
-                sender.execute { try { send(PONG) } catch (e: IOException) { clients.remove(this) } }
+                post(PONG)
                 return
             }
             listener.onMessage(text)
@@ -211,8 +229,7 @@ class RemoteServer(
 
         override fun onException(e: IOException) {
             Log.w(TAG, "ws error", e)
-            clients.remove(this)
-            listener.onClientsChanged(clients.size)
+            drop("error")
         }
     }
 

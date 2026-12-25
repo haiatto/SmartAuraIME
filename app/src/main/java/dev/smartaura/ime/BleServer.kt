@@ -62,6 +62,7 @@ class BleServer(
         var current: ByteArray? = null
         var pos = 0
         var sending = false
+        var sentAt = 0L
     }
 
     private val btState = object : BroadcastReceiver() {
@@ -243,7 +244,10 @@ class BleServer(
 
     private fun pump(p: Peer) {
         val g = gatt ?: return; val c = tx ?: return
-        if (p.sending || !p.subscribed) return
+        // 送った知らせの「送れた」がまれに来ないことがある。1秒来なければ届いたとみなして次へ（止まったままにしない）
+        if (p.sending && android.os.SystemClock.uptimeMillis() - p.sentAt < 1000) return
+        p.sending = false
+        if (!p.subscribed) return
         if (p.current == null) { p.current = p.queue.removeFirstOrNull()?.second ?: return; p.pos = 0 }
         val body = p.current!!
         val n = minOf(body.size - p.pos, minOf(p.mtu - 3, 512) - 1)
@@ -253,7 +257,7 @@ class BleServer(
         val ok = if (Build.VERSION.SDK_INT >= 33) g.notifyCharacteristicChanged(p.dev, c, false, out) == 0
         else @Suppress("DEPRECATION") { c.value = out; g.notifyCharacteristicChanged(p.dev, c, false) }
         if (!ok) { h.postDelayed({ if (peers[p.dev.address] === p) pump(p) }, 20); return } // 混んでいる → 少し待って同じ所から
-        p.sending = true
+        p.sending = true; p.sentAt = android.os.SystemClock.uptimeMillis()
         p.pos += n
         if (p.pos >= body.size) p.current = null
     }

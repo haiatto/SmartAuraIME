@@ -571,6 +571,8 @@
   const sbar = document.getElementById('scrollbar');
   function flushMove() {
     raf = 0;
+    // 電波が混んで送りきれていない間は、次のコマに足し合わせる（古い動きを溜めて、あとから遅れて動かないように）
+    if (ws && !opts.ble && ws.bufferedAmount > 1024) { queueMove(); return; }
     if (accX || accY) { send({ t: 'ptr', op: 'move', dx: accX, dy: accY }); accX = accY = 0; }
     // 溜めずに毎コマ送る（何目盛り回すかは、端数の持ち越しも含めて Aura 側で決める）
     if (sAccX || sAccY) { send({ t: 'ptr', op: 'scroll', dx: sAccX * 3, dy: sAccY * 3 }); sAccX = sAccY = 0; }
