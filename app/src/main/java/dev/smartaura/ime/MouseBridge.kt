@@ -28,6 +28,11 @@ object MouseBridge {
     private var buttons = 0
     private var started = false
 
+    // 「物理キーボードとして送る」は Aura 側に1つだけ持つ。スマホのページは住所ごとに設定が分かれるので、
+    // 開き直すたびにページの設定を送ると、オンとオフが交互に届いて仮想キーボードが付いたり外れたりする
+    @Volatile var prefs: android.content.SharedPreferences? = null
+    val kbdOn get() = prefs?.getBoolean("kbdDev", false) ?: false
+
     private val args by lazy {
         Shizuku.UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, MouseUserService::class.java.name))
             .daemon(false).processNameSuffix("mouse").debuggable(BuildConfig.DEBUG).version(BuildConfig.VERSION_CODE)
@@ -36,6 +41,7 @@ object MouseBridge {
     private val conn = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             service = binder?.takeIf { it.pingBinder() }?.let { IMouseService.Stub.asInterface(it) }
+            service?.let { s -> if (kbdOn) runCatching { s.setKeyboard(true) } }
             setStatus(if (service != null) "接続中" else "接続失敗")
         }
         override fun onServiceDisconnected(name: ComponentName?) { service = null; setStatus("切断") }
@@ -192,7 +198,11 @@ object MouseBridge {
             "recenter" -> s.keyevent(MouseUserService.RECENTER) // Meta + R （中心を再設定）
             "combo" -> { val c = m.optInt("c"); if (c in 1..400) s.combo(m.optInt("m") and 15, c) } // カスタムボタン
             "restoreIme" -> s.keyevent(MouseUserService.RESTORE_IME)
-            "kbdDev" -> s.setKeyboard(m.optBoolean("on"))
+            "kbdDev" -> {
+                val on = m.optBoolean("on")
+                if (on != kbdOn) { prefs?.edit()?.putBoolean("kbdDev", on)?.apply(); s.setKeyboard(on) }
+                ServerHub.sendCaps()
+            }
             "shortcuts" -> s.keyevent(MouseUserService.SHORTCUTS) // Meta + / （ショートカット一覧）
         }
     }

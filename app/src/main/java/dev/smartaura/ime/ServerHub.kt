@@ -34,6 +34,7 @@ object ServerHub : RemoteServer.Listener {
     fun acquire(context: Context, user: String) {
         users += user
         appContext = context.applicationContext
+        MouseBridge.prefs = context.applicationContext.getSharedPreferences("opts", Context.MODE_PRIVATE)
         MouseBridge.start()
         startBleIfWanted(context)
         startTlsIfWanted(context)
@@ -166,7 +167,7 @@ object ServerHub : RemoteServer.Listener {
 
     /** スマホのページに「タッチパッドが使えるか」を知らせる */
     fun sendCaps() = broadcast(JSONObject().put("t", "caps")
-        .put("pointer", MouseBridge.available).put("mouseStatus", MouseBridge.status)
+        .put("pointer", MouseBridge.available).put("mouseStatus", MouseBridge.status).put("kbdDev", MouseBridge.kbdOn)
         .put("shizuku", appContext?.let { MouseBridge.shizukuState(it) } ?: "").toString())
 
     /** 🎤 で音声入力キーボードに切り替えている間 true。この間この IME は外れている（破棄されることもある）ので、ここで覚えておく */

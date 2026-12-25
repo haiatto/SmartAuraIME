@@ -539,8 +539,8 @@
     const wasOk = pointerOk;
     pointerOk = !!m.pointer;
     lockSlots();
-    // 仮想キーボードの設定は、このスマホの設定に合わせる（Shizuku 側が起動し直した時も）
-    if (pointerOk && !wasOk && typeof opts !== 'undefined') send({ t: 'ptr', op: 'kbdDev', on: opts.kbdDev });
+    // 「物理キーボードとして送る」は Aura 側に1つだけある。ここでは表示を合わせるだけ（送ると住所ごとの設定がぶつかる）
+    if (typeof m.kbdDev === 'boolean' && typeof opts !== 'undefined') { opts.kbdDev = m.kbdDev; optKbdDev.checked = m.kbdDev; }
     clearTimeout(offTimer);
     if (pointerOk) { pad.classList.remove('off'); padHelp.innerHTML = PAD_HELP; }
     // つなぎ直しの一瞬だけ警告が出ないよう、少し待ってから出す
