@@ -281,7 +281,7 @@
         // LAN に届いて、しかもはっきり速いときだけ案内する
         if (t != null && cur != null && t < cur * 0.7 && cur - t > 15) {
           routeOffer = h;
-          showRoute(`近くの直接の道が使えます（${Math.round(t)}ms ／ 今 ${Math.round(cur)}ms）`, '切り替える', async () => {
+          showRoute(`直接の IP（Tailscale なし）が使えます（${Math.round(t)}ms ／ 今 ${Math.round(cur)}ms）`, '切り替える', async () => {
             const r2 = await fetch(`/handoff?d=${encodeURIComponent(token)}`, { method: 'POST' }).catch(() => null);
             const j2 = r2 && r2.ok ? await r2.json() : null;
             location.href = `${location.protocol}//${h}/` + (j2 && j2.h ? `#h=${j2.h}` : '');
@@ -1228,12 +1228,12 @@
   // ---- 接続の切り替え（⚙ の中。http / https / 近くの道 / Tailscale / Bluetooth） ----
   const conn = document.getElementById('conn'), connList = document.getElementById('connList'), connNow = document.getElementById('connNow');
   // 道（近く / Tailscale / Bluetooth）と、http / https を分けて見せる
-  const ROUTE = { near: '近く（同じ Wi-Fi・テザリング）', ts: 'Tailscale（IP）', tsname: 'Tailscale（名前）' };
+  const ROUTE = { near: 'IP（同じ Wi-Fi・テザリング）', ts: 'Tailscale の IP', tsname: 'Tailscale の名前' };
   const routeOf = e => e.label === 'Wi-Fi' ? 'near' : e.label === 'Tailscale' ? 'ts' : e.label === 'Tailscale名(長)' ? 'tsname' : null;
   const isIp = h => /^\d+\.\d+\.\d+\.\d+$/.test(h);
   const isNear = h => isIp(h) && !h.startsWith('100.');
   const routeHere = () => isNear(location.hostname) ? 'near' : isIp(location.hostname) ? 'ts' : 'tsname';
-  function nowText() { return opts.ble ? 'Bluetooth' : `${{ near: '近く', ts: 'Tailscale IP', tsname: 'Tailscale 名前' }[routeHere()]}・${location.protocol === 'https:' ? 'https' : 'http'}`; }
+  function nowText() { return opts.ble ? 'Bluetooth' : `${{ near: 'IP', ts: 'Tailscale IP', tsname: 'Tailscale 名前' }[routeHere()]}・${location.protocol === 'https:' ? 'https' : 'http'}`; }
   async function jumpTo(url, extra = '') {
     const r = await fetch(`/handoff?d=${encodeURIComponent(token)}`, { method: 'POST' }).catch(() => null);
     const j = r && r.ok ? await r.json() : null;
