@@ -922,15 +922,8 @@
   // iPhone が変換の終わりを出さないまま止まった時: 打ち終わりとみなして、Aura 側の「変換中」も確定させる
   function endTyping() { if (composing && now() - lastInputAt > 300) { composing = false; if (compAt >= 0) scheduleEdit(); } }
   setInterval(() => { if (pending && !composing && !editTimer && now() - lastLocal >= 500) showField(pending); }, 150);
-  // Aura で入力欄から外れたら（送信・別の所をクリックなど）、少し待ってからスマホのキーボードも閉じる。
-  // ブラウザの欄などは一瞬だけ外れて戻ることがあるので、0.6秒続いたときだけ
-  let inactiveTimer = 0;
-  function onFieldActive(active) {
-    clearTimeout(inactiveTimer);
-    if (!active) inactiveTimer = setTimeout(() => {
-      if (!(cur && cur.active) && document.activeElement === ta) { composing = false; ta.blur(); }
-    }, 600);
-  }
+  // Aura で入力欄から外れても、スマホのキーボードは閉じない（閉じたいときは自分で閉じる。欄がなくても文字欄を押せば開ける）
+  function onFieldActive(active) {}
 
   function pushEdit() {
     if (!cur || !cur.active || cur.password || voiceLock) { ta.value = shown; return; }
