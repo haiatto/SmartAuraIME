@@ -942,7 +942,9 @@
       const n = v.length - compL0;
       if (n >= 0 && v.slice(0, compAt) === shown.slice(0, compAt) && v.slice(compAt + n) === shown.slice(compAt + compSent)) {
         const s = v.slice(compAt, compAt + n), a = base + compAt;
-        send({ t: 'replace', a, b: a + compSent, s, comp: composing });
+        // 変換中の文字の中のカーソル位置も送る（iPhone で変換中にカーソルを動かした時、Aura 側も合わせる）
+        const c = Math.max(0, Math.min(n, ta.selectionStart - compAt));
+        send({ t: 'replace', a, b: a + compSent, s, comp: composing, c });
         pending = null;
         compSent = s.length;
         if (!composing) compAt = -1;
@@ -983,7 +985,9 @@
 
   let selTimer = 0;
   document.addEventListener('selectionchange', () => {
-    if (document.activeElement !== ta || composing || now() < ignoreSelUntil || !cur || !cur.active) return;
+    if (document.activeElement !== ta || now() < ignoreSelUntil || !cur || !cur.active) return;
+    // 変換中のカーソル移動は、変換中の文字と一緒に送り直す（カーソルだけを送ると Aura 側で確定してしまう）
+    if (composing) { if (compAt >= 0 && ta.value === shown) scheduleEdit(); return; }
     clearTimeout(selTimer);
     selTimer = setTimeout(() => {
       const a = base + ta.selectionStart, b = base + ta.selectionEnd, k = a + ':' + b;

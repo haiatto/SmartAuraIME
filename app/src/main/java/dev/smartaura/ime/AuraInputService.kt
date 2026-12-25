@@ -277,6 +277,12 @@ class AuraInputService : InputMethodService(), RemoteServer.Listener {
     private var compA = -1
     private var compB = -1
 
+    // 変換中の文字の中にカーソルを置く（スマホで変換中にカーソルを動かした時）。末尾ならそのまま
+    private fun compCursor(ic: android.view.inputmethod.InputConnection, a: Int, text: String, msg: JSONObject) {
+        val c = msg.optInt("c", text.length)
+        if (c in 0 until text.length) ic.setSelection(a + c, a + c)
+    }
+
     private fun handle(msg: JSONObject) {
         // 変換中に置き換え以外の操作（キー・カーソル移動など）が来たら、まず確定させる
         if (compA >= 0 && msg.optString("t") in setOf("key", "sel", "voice")) { currentInputConnection?.finishComposingText(); compA = -1 }
@@ -322,7 +328,7 @@ class AuraInputService : InputMethodService(), RemoteServer.Listener {
                 if (compA >= 0 && a == compA && b == compB) {
                     // スマホで変換中の続き: 変換中の範囲をそのまま差し替える
                     ic.setComposingText(text, 1)
-                    if (comp && text.isNotEmpty()) { compB = a + text.length } else { ic.finishComposingText(); compA = -1 }
+                    if (comp && text.isNotEmpty()) { compB = a + text.length; compCursor(ic, a, text, msg) } else { ic.finishComposingText(); compA = -1 }
                     ic.endBatchEdit()
                     scheduleFieldPush()
                     return
@@ -342,7 +348,7 @@ class AuraInputService : InputMethodService(), RemoteServer.Listener {
                     // 欄を作り直してしまい、ブラウザが入力のつながりを切る（そのあと何も入らない）
                     ic.setComposingText(text, 1)
                     // スマホで変換中なら確定せずに残す（Aura の欄でも下線つきの「変換中」に見える）
-                    if (comp) { compA = a; compB = a + text.length } else ic.finishComposingText()
+                    if (comp) { compA = a; compB = a + text.length; compCursor(ic, a, text, msg) } else ic.finishComposingText()
                 } else if (!(selStart == selEnd && selStart == b)) {
                     ic.commitText("", 1)
                 }
