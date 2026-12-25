@@ -64,8 +64,6 @@
   #lat { padding: 10px 0; font-size: 14px; border-top: 1px solid #30363d; border-bottom: 1px solid #30363d; }
   #lat small { display: block; color: #8b949e; font-size: 12px; margin-top: 2px; }
   #lat p { margin: 8px 0 0; white-space: pre-line; line-height: 1.6; font-size: 13px; }
-  #offl { padding: 10px 0; font-size: 14px; border-bottom: 1px solid #30363d; }
-  #offl p { margin: 6px 0 0; white-space: pre-line; line-height: 1.6; font-size: 13px; color: #8b949e; }
   #certLink { font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; color: inherit; text-decoration: none; }
   #certLink small { display: block; color: #9aa0a6; }
   #certLink b { flex: none; color: #58a6ff; }
@@ -103,6 +101,12 @@
   #cfg .item small { display: block; color: #9aa0a6; font-size: 12px; margin-top: 2px; }
   #cfg .item b.now { color: #7ee787; } #cfg .item:disabled { opacity: .45; }
   #connNow { color: #9aa0a6; font-size: 13px; margin-left: auto; margin-right: 8px; }
+  #connList .cap { color: #9aa0a6; font-size: 12px; padding: 12px 0 4px; border-top: 1px solid #30363d; }
+  #connList .seg { display: flex; gap: 8px; padding: 4px 0 12px; }
+  #connList .seg button { flex: 1; padding: 9px 4px; border-radius: 8px; border: 1px solid #30363d; background: #161b22; color: inherit; font-size: 14px; }
+  #connList .seg button.on { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  #connList .seg small { display: block; font-size: 11px; opacity: .75; margin-top: 2px; }
+  #connList .item small i { font-style: normal; opacity: .7; }
   /* カスタムボタンを配置する画面: 上=部品、下=実物と同じ並びの2枚 */
   #studio { overscroll-behavior: none; touch-action: none; position: fixed; inset: 0; z-index: 30; background: #0d1117; color: #e6edf3; display: flex; flex-direction: column; padding: 8px 10px 12px; gap: 8px; }
   #studio[hidden] { display: none; }
@@ -174,7 +178,6 @@
     <label><span>Bluetooth でつなぐ<small id="bleNote">Aura のアプリ画面でもオンにしてください</small></span><input type="checkbox" id="optBle"></label>
     <label><span>計測モード<small>Bluetooth と Wi-Fi の遅れを並べる。電池を少し多く使います</small></span><input type="checkbox" id="optMeter"></label>
     <div id="lat"><span>遅れ（直近1分）</span><p></p></div>
-    <div id="offl"><span>この端末に保存（試験中）</span><p></p></div>
     <a id="certLink" href="/cert"><span>https の準備<small>最初に1回だけ。Safari で開いてください</small></span><b>開く ›</b></a>
   </details>
   <div class="foot"><button class="close">閉じる</button></div>
@@ -1224,8 +1227,11 @@
   function openStudio(id) { endTyping(); if (document.activeElement === ta) ta.blur(); sel = id || ''; arm = null; scope = id && curApp.pkg && appLayer(curApp.pkg)[id] ? curApp.pkg : scope; if (scope && scope !== curApp.pkg && !(slots['@apps'] || {})[scope]) scope = ''; studio.hidden = false; drawScope(); drawTab(); }
   // ---- 接続の切り替え（⚙ の中。http / https / 近くの道 / Tailscale / Bluetooth） ----
   const conn = document.getElementById('conn'), connList = document.getElementById('connList'), connNow = document.getElementById('connNow');
-  const kindName = e => ({ 'Wi-Fi': '近くの道（Wi-Fi・テザリング）', 'Tailscale': 'Tailscale（IP）', 'Tailscale名(長)': 'Tailscale（名前）' }[e.label] || e.label);
-  function nowText() { return opts.ble ? 'Bluetooth' : `${location.protocol === 'https:' ? 'https' : 'http'}・${/^\d+\.\d+\.\d+\.\d+$/.test(location.hostname) && !location.hostname.startsWith('100.') ? '近くの道' : 'Tailscale'}`; }
+  // 道（近く / Tailscale / Bluetooth）と、http / https を分けて見せる
+  const ROUTE = { near: '近く（同じ Wi-Fi・テザリング）', ts: 'Tailscale' };
+  const routeOf = e => e.label === 'Wi-Fi' ? 'near' : e.label.startsWith('Tailscale') ? 'ts' : null;
+  const isNear = h => /^\d+\.\d+\.\d+\.\d+$/.test(h) && !h.startsWith('100.');
+  function nowText() { return opts.ble ? 'Bluetooth' : `${isNear(location.hostname) ? '近く' : 'Tailscale'}・${location.protocol === 'https:' ? 'https' : 'http'}`; }
   async function jumpTo(url, extra = '') {
     const r = await fetch(`/handoff?d=${encodeURIComponent(token)}`, { method: 'POST' }).catch(() => null);
     const j = r && r.ok ? await r.json() : null;
@@ -1233,10 +1239,11 @@
   }
   // https の住所に届くか（証明書がまだ登録されていなければ失敗する）
   const reach = url => Promise.race([fetch(url + '/check', { mode: 'no-cors', cache: 'no-store' }).then(() => true, () => false), new Promise(r => setTimeout(() => r(false), 3000))]);
+  function cap(text) { const d = document.createElement('div'); d.className = 'cap'; d.textContent = text; connList.appendChild(d); }
   function connRow(title, sub, label, fn, now) {
     const b = document.createElement('button'); b.className = 'item';
     b.innerHTML = '<span></span><b></b>'; b.firstChild.textContent = title;
-    if (sub) { const s = document.createElement('small'); s.textContent = sub; b.firstChild.appendChild(s); }
+    const s = document.createElement('small'); s.textContent = sub || ''; b.firstChild.appendChild(s);
     b.lastChild.textContent = now ? '使用中' : label; if (now) b.lastChild.className = 'now';
     if (fn && !now) b.onclick = fn; else b.disabled = !now;
     connList.appendChild(b); return b;
@@ -1251,35 +1258,57 @@
       if (!all) { try { all = (JSON.parse(localStorage.getItem(ROUTES) || 'null') || {}).all; } catch (e) {} }
     }
     connList.textContent = '';
-    const https = (all || []).filter(e => e.kind === 'https');
-    for (const e of all || []) {
-      const u = new URL(e.url), here = !opts.ble && u.origin === location.origin;
-      // https のページから http へは、ブラウザが中身を測らせない（切り替えはできる）
-      const row = connRow(`${kindName(e)}・${e.kind}`, here ? '' : '確かめています…', '切り替え', async () => {
-        if (u.origin === location.origin) { cfg.hidden = true; setBle(false); return; } // Bluetooth から、このページの住所に戻す
-        location.href = await jumpTo(e.url);
-      }, here);
-      if (here) continue;
-      const small = row.querySelector('small');
+    const proto = location.protocol === 'https:' ? 'https' : 'http';
+    const curRoute = isNear(location.hostname) ? 'near' : 'ts';
+    // 道ごと・方式ごとに住所を1つ選ぶ（Tailscale は IP を優先）
+    const pick = (route, kind) => { const l = (all || []).filter(e => e.kind === kind && routeOf(e) === route); return l.find(e => e.label !== 'Tailscale名(長)') || l[0]; };
+    const go = async e => { if (new URL(e.url).origin === location.origin) { cfg.hidden = true; setBle(false); return; } location.href = await jumpTo(e.url); };
+
+    // 1. 道
+    cap('つなぐ道');
+    if (!all && !BLE_ONLY) connRow('住所が分かりません', 'Wi-Fi でつながってから開き直してください', '', null, false);
+    for (const route of all ? ['near', 'ts'] : []) {
+      const e = pick(route, proto) || pick(route, proto === 'https' ? 'http' : 'https');
+      if (!e) { connRow(ROUTE[route], route === 'near' ? 'Aura が Wi-Fi につながっていません' : 'Tailscale が動いていません', '', null, false); continue; }
+      const u = new URL(e.url), here = !opts.ble && route === curRoute;
+      const row = connRow(ROUTE[route], '', '切り替え', () => go(e), here);
+      const small = row.querySelector('small'), ip = u.hostname;
+      const put = t => { small.innerHTML = ''; small.append(t ? t + '　' : ''); const i = document.createElement('i'); i.textContent = ip; small.appendChild(i); };
+      if (here) { const m = meters.wifi.stat(); put(m ? `遅れ 約${m.mid}ms` : ''); continue; }
+      put('確かめています…');
       (async () => {
-        if (e.kind === 'https' && location.protocol === 'http:' && !(await reach(e.url))) {
-          small.textContent = '届きません。証明書の登録がまだなら「https の準備」から';
-          row.lastChild.textContent = '準備'; row.onclick = () => { location.href = '/cert'; }; return;
-        }
-        if (e.kind === 'http' && location.protocol === 'https:') { small.textContent = 'https のページからは速さを測れません'; return; }
+        if (e.kind !== proto) { put(proto === 'https' ? 'https の住所が無いので http で開きます' : ''); return; }
         const t = await probe(u.host, 3, e.kind === 'https');
-        small.textContent = t == null ? '届きません（別のネットワークにいるかもしれません）' : `遅れ 約${Math.round(t)}ms`;
+        put(t == null ? '届きません' : `遅れ 約${Math.round(t)}ms`);
       })();
     }
-    if (!all && !BLE_ONLY) connRow('住所が分かりません', 'Wi-Fi でつながってから開き直してください', '', null, false);
     // Bluetooth
-    if (opts.ble) connRow('Bluetooth', BLE_ONLY ? '' : 'Wi-Fi に戻すには、上の住所を選んでください', '', null, true);
+    const https = (all || []).filter(e => e.kind === 'https');
+    if (opts.ble) connRow('Bluetooth', BLE_ONLY ? '' : '戻すときは、上の道を選んでください', '', null, true);
     else if (navigator.bluetooth) connRow('Bluetooth', 'Aura のアプリ画面でもオンにしてください', '切り替え', () => { cfg.hidden = true; setBle(true); });
     else {
-      const to = https.find(e => new URL(e.url).hostname === location.hostname) || https.find(e => e.label === 'Tailscale') || https[0];
-      connRow('Bluetooth', to ? 'このブラウザは非対応です。Bluefy で開き直します' : 'このブラウザは非対応です。先に「https の準備」を済ませてください', to ? 'Bluefy で開く' : '準備',
+      const to = https.find(e => new URL(e.url).hostname === location.hostname) || pick('ts', 'https') || https[0];
+      connRow('Bluetooth', to ? 'このブラウザは非対応です。Bluefy で開き直します' : 'このブラウザは非対応です。先に https の準備を済ませてください', to ? 'Bluefy で開く' : '準備',
         to ? async () => { location.href = 'bluefy://open?url=' + encodeURIComponent(await jumpTo(to.url, 'ble=1')); } : () => { location.href = '/cert'; });
     }
+
+    // 2. 暗号化（http / https）。道はそのまま
+    if (!all || opts.ble) return;
+    cap('暗号化');
+    const seg = document.createElement('div'); seg.className = 'seg'; connList.appendChild(seg);
+    const opt = (kind, title, sub) => {
+      const b = document.createElement('button'); b.textContent = title;
+      const s = document.createElement('small'); s.textContent = sub; b.appendChild(s);
+      const e = pick(curRoute, kind);
+      if (kind === proto) b.className = 'on';
+      else if (!e) { b.disabled = true; s.textContent = 'この道では使えません'; }
+      else b.onclick = () => go(e);
+      seg.appendChild(b); return { b, s, e };
+    };
+    opt('http', 'http', 'ふつう');
+    const hs = opt('https', 'https', '暗号化・Bluetooth に必要');
+    // 証明書がまだなら、https を選ぶ前に準備へ
+    if (proto === 'http' && hs.e) reach(hs.e.url).then(ok => { if (!ok) { hs.s.textContent = 'まず証明書の準備（1回だけ）'; hs.b.onclick = () => { location.href = '/cert'; }; } });
   }
   conn.addEventListener('toggle', drawConn);
   document.getElementById('cfgBtn').addEventListener('click', () => { connNow.textContent = nowText(); if (conn.open) drawConn(); });
@@ -1330,21 +1359,11 @@
 
   updateLocks(); // 最初は入力欄未選択なので 🎤 と入力系キーは押せない
 
-  // ---- ページの保存（Wi-Fi が無くても開き直せるように。試験中） ----
-  (async () => {
-    const out = document.querySelector('#offl p');
-    const fromSave = !!document.querySelector('meta[name="from-save"]');
-    if (BLE_ONLY) { out.parentNode.hidden = true; return; }
-    if (!window.isSecureContext) { out.textContent = 'https で開いたときだけ保存できます'; return; }
-    if (!('serviceWorker' in navigator)) { out.textContent = 'このブラウザは保存に対応していません'; return; }
-    try {
-      await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-      await navigator.serviceWorker.ready;
-      const hit = await caches.match('/');
-      out.textContent = (hit ? '保存済み。Aura に届かなくても、この住所で開き直せます' : '保存の準備中です。少し待って開き直してください') +
-        (fromSave ? '\nいまは保存した版を表示しています' : '');
-    } catch (e) { out.textContent = '保存できませんでした（' + (e.message || e.name || e) + '）'; }
-  })();
+  // ---- 以前の試験で入れた「ページの保存」を片付ける ----
+  if (window.isSecureContext && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(x => x.unregister())).catch(() => {});
+    if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))).catch(() => {});
+  }
 })();
 </script>
 </body>
