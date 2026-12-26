@@ -610,7 +610,7 @@
   optTapDrag.addEventListener('change', () => { opts.tapDrag = optTapDrag.checked; localStorage.setItem(OPT, JSON.stringify(opts)); });
   const optKbdDev = document.getElementById('optKbdDev');
   optKbdDev.checked = opts.kbdDev;
-  optKbdDev.addEventListener('change', () => { opts.kbdDev = optKbdDev.checked; localStorage.setItem(OPT, JSON.stringify(opts)); send({ t: 'ptr', op: 'kbdDev', on: opts.kbdDev }); });
+  optKbdDev.addEventListener('change', () => { opts.kbdDev = optKbdDev.checked; localStorage.setItem(OPT, JSON.stringify(opts)); send({ t: 'ptr', op: 'kbdDev', on: opts.kbdDev, user: true }); });
   const optDragLock = document.getElementById('optDragLock');
   optDragLock.checked = opts.dragLock;
   optDragLock.addEventListener('change', () => { opts.dragLock = optDragLock.checked; localStorage.setItem(OPT, JSON.stringify(opts)); if (!opts.dragLock && dragLocked) release(); });

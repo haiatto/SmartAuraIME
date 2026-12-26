@@ -199,6 +199,9 @@ object MouseBridge {
             "combo" -> { val c = m.optInt("c"); if (c in 1..400) s.combo(m.optInt("m") and 15, c) } // カスタムボタン
             "restoreIme" -> s.keyevent(MouseUserService.RESTORE_IME)
             "kbdDev" -> {
+                // ⚙ で切り替えた時だけ受ける。前の版のページ（読み込み直していないタブ）は、つながるたびに
+                // 自分の住所の古い設定を送ってくるので、それで勝手にオフにならないようにする
+                if (!m.optBoolean("user")) { ServerHub.sendCaps(); return }
                 val on = m.optBoolean("on")
                 if (on != kbdOn) { prefs?.edit()?.putBoolean("kbdDev", on)?.apply(); s.setKeyboard(on) }
                 ServerHub.sendCaps()
