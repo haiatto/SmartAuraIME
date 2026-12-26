@@ -31,7 +31,7 @@ object MouseBridge {
     // 「物理キーボードとして送る」は Aura 側に1つだけ持つ。スマホのページは住所ごとに設定が分かれるので、
     // 開き直すたびにページの設定を送ると、オンとオフが交互に届いて仮想キーボードが付いたり外れたりする
     @Volatile var prefs: android.content.SharedPreferences? = null
-    val kbdOn get() = prefs?.getBoolean("kbdDev", false) ?: false
+    val kbdOn get() = prefs?.getBoolean("kbdDev", true) ?: true // 最初はオン（効くアプリが多い）
 
     private val args by lazy {
         Shizuku.UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, MouseUserService::class.java.name))

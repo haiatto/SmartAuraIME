@@ -10,6 +10,11 @@ XREAL Aura (Android XR) 用のシステム IME。IME 自身が小さな Web サ�
 |---|---|---|
 | 上が Aura の入力欄の写し（そのまま編集できる）、中央がタッチパッド、下がボタン。⇧ で2枚目に切り替わる | よく使う項目だけ出し、残りは見出しを押すと開く | 部品を空き枠へドラッグ。Ctrl+D などは画面上のキーボードで作る。アプリごとに上書きできる |
 
+## 入れ方
+
+1. Aura のブラウザで [Releases](https://github.com/haiatto/SmartAuraIME/releases/latest) を開き、`SmartAuraIME-*.apk` を開いてインストールする（初回は「提供元不明のアプリ」の許可が要る）。
+2. 新しい版が出たら、同じように APK を開いてインストールするだけで上書き更新される。設定・ペアリング・https の証明書はそのまま残る。
+
 ## 使い方
 
 1. Aura にこのアプリを入れて、キーボードに「Smart Aura IME」を選ぶ。タッチパッドを使うなら Shizuku も動かしておく。
@@ -21,7 +26,7 @@ XREAL Aura (Android XR) 用のシステム IME。IME 自身が小さな Web サ�
 - **文字入力**: Aura で選んでいる入力欄が、スマホにそのまま映る。スマホで打つ・直す・変換すると、Aura にも入る。
 - **タッチパッド**: 1本指で移動、タップでクリック、2本指でスクロールと右クリック。Shizuku が要る。
 - **ボタン**: 戻る・アプリ・中心・音声入力など。空き枠には、好きなキーや Ctrl+D のような組み合わせ、定型文を置ける。アプリごとに変えることもできる。
-- **つなぎ方を選べる**: ⚙ の「接続の切り替え」から、家の Wi-Fi・Tailscale・https・Bluetooth を選ぶ。Tailscale が遅いときは、近くの道に切り替える案内が自動で出る。
+- **つなぎ方を選べる**: ⚙ の「接続の切り替え」から、家の Wi-Fi・Tailscale・https・Bluetooth を選ぶ。Tailscale が遅いときは、近くの道に切り替える案内が出る（押したときだけ切り替わる）。
 
 ## つなぎ方
 
@@ -118,6 +123,8 @@ sequenceDiagram
 
 ## ビルド
 
-JDK 17 と Android SDK（API 35）が要る。`build.ps1` でビルドし、`build.ps1 -Install` で Aura に入れる（中のパスは自分の環境に合わせる）。PC から Aura につなぐのは `tools/Aura をつなぐ.cmd`。
+JDK 17 と Android SDK（API 36）が要る。`build.ps1` でビルドし、`build.ps1 -Install` で Aura に入れる（中のパスは自分の環境に合わせる）。
+
+公開用は `build.ps1 -Release`（出力: `build/SmartAuraIME-release.apk`）。署名の鍵はリポジトリに入れず、`~/.smartaura/release.properties`（`storeFile` `storePassword` `keyAlias` `keyPassword`）を読む。上書き更新できるのは同じ鍵で署名した APK だけなので、鍵はなくさないように保管する。バージョン番号は git のコミット数から自動で増える。PC から Aura につなぐのは `tools/Aura をつなぐ.cmd`。
 
 細かい仕組みや試した記録は [docs/DETAILS.md](docs/DETAILS.md) に、編集するときの決まりは [AGENTS.md](AGENTS.md) にまとめてある。
