@@ -162,7 +162,7 @@ class RemoteServer(
         val port = ServerHub.securePort
         val urls = if (port == 0) emptyList() else certEndpoints(port)
             .map { (if (it.label == "Tailscale名(長)") "Tailscale の名前" else if (it.label == "Tailscale") "Tailscale の IP" else "同じ Wi-Fi のとき") to it.url }
-        val body = if (tls.caDer == null || urls.isEmpty()) "<p>Aura のアプリ画面で「https（試験）」をオンにしてから、読み込み直してください。</p>" else
+        val body = if (tls.caDer == null || urls.isEmpty()) "<p>Aura のアプリ画面で「https（暗号化）」をオンにしてから、読み込み直してください。</p>" else
             "<ol><li><a class=b href=/aura.cer>証明書をダウンロード</a><br>Safari で開いて「許可」" +
             "<li>設定 → 一般 → VPNとデバイス管理 →「Smart Aura IME」→ インストール" +
             "<li>設定 → 一般 → 情報 → いちばん下の証明書信頼設定 →「Smart Aura IME」をオン<br><strong style='color:#f0b72f'>これをオンにするまで Bluefy では開けません</strong>" +

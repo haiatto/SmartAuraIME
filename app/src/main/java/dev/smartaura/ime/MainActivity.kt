@@ -96,18 +96,32 @@ class MainActivity : Activity() {
     private companion object { const val REQ_BLE = 2 }
 
     private fun refresh() {
-        bleButton.text = if (ServerHub.bleWanted(this)) "Bluetooth 接続（試験）: オン（${ServerHub.bleStatus}）" else "Bluetooth 接続（試験）: オフ"
-        tlsButton.text = if (ServerHub.tlsWanted(this)) "https（試験）: オン（${ServerHub.tlsStatus}）" else "https（試験）: オフ"
+        bleButton.text = if (ServerHub.bleWanted(this)) "Bluetooth 接続（おまけ）: オン（${ServerHub.bleStatus}）" else "Bluetooth 接続（おまけ）: オフ"
+        tlsButton.text = if (ServerHub.tlsWanted(this)) "https（暗号化）: オン（${ServerHub.tlsStatus}）" else "https（暗号化）: オフ"
         val port = ServerHub.port
         val pairing = Pairing.get(this)
         val eps = if (port == 0) emptyList() else Net.endpoints(port) { main.post { refresh() } }
-        info.text = when {
-            port == 0 -> "サーバは止まっています。\nこのIMEを有効にして選び、どこかの入力欄をタップすると起動します。"
-            eps.isEmpty() -> "ネットワークにつながっていません"
-            else -> "スマホで開く:\n" + eps.joinToString("\n") { "  ${it.label}: ${it.url}" } +
-                "\n初めてのスマホの番号: ${pairing.code}\n登録済みのスマホ: ${pairing.pairedCount()}台" +
-                "\n\n※ 通信は暗号化していません。暗号化したい場合は、スマホと Aura の両方で Tailscale をオンにして、Tailscale のアドレスで開いてください。" +
-                (if (ServerHub.securePort != 0) "\n\nhttps の準備: スマホのページの ⚙ →「https の準備」" else "")
+        // はじめにやること（済んだものに ✓）
+        val enabled = getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == packageName }
+        val selected = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.startsWith("$packageName/") == true
+        val shizuku = when (MouseBridge.shizukuState(this)) {
+            "ok" -> "つながっています"
+            "none" -> "Shizuku が入っていません"
+            "perm" -> "Shizuku の許可がまだです"
+            else -> "Shizuku が動いていません"
         }
+        val setup = "はじめに\n" +
+            "  ${if (enabled) "✓" else "1."} 「入力方法の設定を開く」で Smart Aura IME をオンにする\n" +
+            "  ${if (selected) "✓" else "2."} 「キーボードを選ぶ」で Smart Aura IME を選ぶ\n" +
+            "  ${if (MouseBridge.available) "✓" else "3."} タッチパッドを使うなら Shizuku（$shizuku）\n\n"
+        val connect = when {
+            port == 0 -> "サーバは止まっています。どこかの入力欄をタップすると起動します。"
+            eps.isEmpty() -> "ネットワークにつながっていません"
+            else -> "スマホのブラウザで開く:\n" + eps.joinToString("\n") { "  ${it.label}: ${it.url}" } +
+                "\n初めてのスマホの番号: ${pairing.code}\n登録済みのスマホ: ${pairing.pairedCount()}台" +
+                "\n\n暗号化したいときは、下の https をオンにして、スマホのページの ⚙ →「https の準備」を一度だけ行ってください。"
+        }
+        val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
+        info.text = setup + connect + "\n\nバージョン $ver"
     }
 }
