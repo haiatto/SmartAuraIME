@@ -24,7 +24,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 100 + gitCount
-        versionName = (project.findProperty("appVersion") as String? ?: "0.2.0") + " (" + gitCount + ")"
+        versionName = (project.findProperty("appVersion") as String? ?: "0.2.1") + " (" + gitCount + ")"
     }
 
     signingConfigs {
