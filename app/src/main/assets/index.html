@@ -341,12 +341,16 @@
       this.open().catch(e => this.end(e));
     }
     async open() {
-      const g = await this.dev.gatt.connect();
-      const s = await g.getPrimaryService(BLE_ID(1));
-      this.w = await s.getCharacteristic(BLE_ID(2));
-      this.n = await s.getCharacteristic(BLE_ID(3));
+      // つなぎ直しでは connect() などが返事をしないまま止まることがある。止まったままだと
+      // readyState が 0 のままで、やり直しも起きない（読み込み直すまで戻らない）ので、時間で打ち切ってやり直す
+      const step = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('ble timeout')), ms))]);
+      const g = await step(this.dev.gatt.connect(), 10000);
+      const s = await step(g.getPrimaryService(BLE_ID(1)), 8000);
+      this.w = await step(s.getCharacteristic(BLE_ID(2)), 8000);
+      this.n = await step(s.getCharacteristic(BLE_ID(3)), 8000);
+      if (this.readyState !== 0) return;
       this.n.addEventListener('characteristicvaluechanged', this.onVal);
-      await this.n.startNotifications(); // 初回はここで iPhone と Aura にペアリングの確認が出る
+      await step(this.n.startNotifications(), 60000); // 初回はここで iPhone と Aura にペアリングの確認が出る（待つ時間を長めに）
       if (this.readyState !== 0) return;
       if (token) {
         this.raw({ t: 'auth', d: token });
