@@ -930,7 +930,8 @@
   function onFieldActive(active) {}
 
   function pushEdit() {
-    if (!cur || !cur.active || cur.password || voiceLock) { ta.value = shown; return; }
+    // パスワード欄も打てる。伏せているときは ● との差分になるが、位置と長さは本物と同じなので、そのまま送ってよい
+    if (!cur || !cur.active || voiceLock) { ta.value = shown; return; }
     let v = ta.value, enter = false;
     if (!cur.multi && v.includes('\n')) {      // 1行の欄で改行 → 改行は入れずに Enter（検索・送信など）
       const pos = ta.selectionStart - (v.slice(0, ta.selectionStart).split('\n').length - 1);
