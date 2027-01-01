@@ -843,9 +843,10 @@
   addEventListener('resize', () => { maxH = Math.max(maxH, window.innerHeight); updateKbd(); });
   if (window.visualViewport) visualViewport.addEventListener('resize', () => setTimeout(updateKbd, 50));
   ta.addEventListener('focus', () => setTimeout(updateKbd, 300));
-  // Bluefy などアプリ内蔵のブラウザは、キーボードが出ると画面全体を上へずらすことがある（Safari ではずれない）。
-  // ページは一番上に固定し、それでもずれた分は押し戻す。Safari の動きは変えない
-  if (/iPhone|iPad/.test(navigator.userAgent) && !/Safari\//.test(navigator.userAgent)) {
+  // iPhone では、キーボードが出てもページの大きさは変えず、下のボタンはキーボードに隠れたままにする。
+  // Bluefy などは画面全体を上へずらし、iOS 27 からは Safari も表示範囲ごと縮めてボタンを押し上げるので、
+  // どのブラウザでも、ページは一番上に固定して高さはキーボードが出る前のままにし、ずれた分は押し戻す
+  if (/iPhone|iPad/.test(navigator.userAgent)) {
     document.documentElement.classList.add('inapp');
     const vv = window.visualViewport;
     // キーボードの分だけ表示範囲を縮められても、Safari と同じくページの大きさは変えない（下がキーボードに隠れる）。
