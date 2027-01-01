@@ -854,14 +854,18 @@
     let fullH = 0, fullW = 0;
     const fit = () => {
       const h = window.innerHeight, w = window.innerWidth;
-      if (document.activeElement !== ta || h > fullH || w !== fullW) {
+      // 大きく縮んだ時（キーボード）だけは覚えない。iOS 27 の Safari は欄から外れた後もしばらく縮んだままで、
+      // 戻るときに window の resize が来ないこともあるので、フォーカスでは決めず高さの差で見る
+      if (w !== fullW || h > fullH - 150) {
         fullH = h; fullW = w; document.documentElement.style.setProperty('--full', h + 'px');
       }
     };
     let fitTimer = 0;
     const fitLater = () => { clearTimeout(fitTimer); fitTimer = setTimeout(fit, 450); }; // しまう動きの途中の高さを覚えない
     fit();
-    addEventListener('resize', () => { if (window.innerHeight > fullH || window.innerWidth !== fullW) fit(); else fitLater(); });
+    const onSize = () => { if (window.innerHeight > fullH || window.innerWidth !== fullW) fit(); else fitLater(); };
+    addEventListener('resize', onSize);
+    if (vv) vv.addEventListener('resize', onSize);
     ta.addEventListener('blur', fitLater);
     const pin = () => {
       if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
